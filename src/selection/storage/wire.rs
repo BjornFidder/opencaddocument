@@ -111,6 +111,7 @@ macro_rules! text_enum {
 }
 
 mod payload;
+mod v4;
 use payload::Payload;
 
 text_enum!(RecordKind(SelectionRecordKind) {
@@ -233,10 +234,10 @@ struct Projection {
     string_bytes: usize,
 }
 impl Projection {
-    fn list<T, U>(
+    fn list<'a, T, U>(
         &mut self,
-        values: &[T],
-        mut project: impl FnMut(&mut Self, &T) -> Result<U>,
+        values: &'a [T],
+        mut project: impl FnMut(&mut Self, &'a T) -> Result<U>,
     ) -> Result<Vec<U>> {
         if values.len() > frame::COUNT_LIMIT || values.len() > self.array_items {
             return Err(error(Kind::LimitExceeded, "selection exceeds array budget"));
@@ -258,9 +259,22 @@ impl Projection {
     }
 }
 
-pub(super) fn read(body: &[u8]) -> Result<DocumentSelection> {
+pub(super) fn read(body: &[u8], version: frame::Version) -> Result<DocumentSelection> {
+    if version == frame::Version::V4 {
+        return v4::read(body);
+    }
     let w: Selection =
         rmp_serde::from_slice(body).map_err(|e| error(Kind::InvalidBody, e.to_string()))?;
+    if w.records
+        .iter()
+        .any(|r| matches!(r.payload, Payload::Entity(_)))
+    {
+        return Err(error(Kind::InvalidBody, "entity requires V4"));
+    }
+    from_wire(w)
+}
+
+fn from_wire(w: Selection) -> Result<DocumentSelection> {
     Ok(DocumentSelection {
         namespace: w.namespace,
         roots: w.roots.into_iter().map(Into::into).collect(),
@@ -298,11 +312,15 @@ pub(super) fn read(body: &[u8]) -> Result<DocumentSelection> {
         context: SelectionContext {
             insertion_units: w.context.insertion_units,
             linetype_scale: f64::from_bits(w.context.linetype_scale),
+            point_display: None,
         },
     })
 }
 
 pub(super) fn write(s: &DocumentSelection, version: frame::Version) -> Result<Vec<u8>> {
+    if version == frame::Version::V4 {
+        return v4::write(s);
+    }
     let mut p = Projection {
         array_items: frame::VALUE_LIMIT,
         string_bytes: frame::BODY_LIMIT,

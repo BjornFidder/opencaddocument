@@ -597,7 +597,26 @@ fn custom_mline_style_and_pattern_reopen_from_snapshot() {
 }
 
 #[test]
-fn custom_mline_blocked_by_circle_survives_edit_and_reopen() {
+fn custom_mline_is_no_longer_blocked_by_qualified_circle() {
+    let mut source = custom_mline_source();
+    source
+        .add_entity(EntityType::Circle(opencaddocument::entities::Circle::new()))
+        .unwrap();
+    let drawing = Ifcx.export_ifccad(&source).unwrap().drawing;
+    let (out, context) = Ifcx.import_ifccad_preserving(&drawing).unwrap();
+    assert_eq!(context.blocked_entities().count(), 0);
+    assert!(out
+        .document
+        .entities()
+        .any(|e| matches!(e, EntityType::MLine(_))));
+    assert!(out
+        .document
+        .entities()
+        .any(|e| matches!(e, EntityType::Circle(_))));
+}
+
+#[test]
+fn custom_mline_blocked_by_unqualified_entity_survives_edit_and_reopen() {
     use opencaddocument::entities::Circle;
     use opencaddocument::ifccad::{
         encode_ifccad_document, load_ifccad_bytes, IfccadPreservationBinding,
@@ -608,6 +627,17 @@ fn custom_mline_blocked_by_circle_survives_edit_and_reopen() {
     let center = Vector3::new(2.0, 3.0, 0.0);
     source
         .add_entity(EntityType::Circle(Circle::from_center_radius(center, 2.0)))
+        .unwrap();
+    // Circle is now qualified by typed selection. Keep this test about a
+    // genuinely unqualified name carrier, while retaining the editable circle.
+    source
+        .add_entity(EntityType::Solid(
+            opencaddocument::entities::Solid::triangle(
+                Vector3::ZERO,
+                Vector3::UNIT_X,
+                Vector3::UNIT_Y,
+            ),
+        ))
         .unwrap();
     let (bytes, losses) = Ifcx.write(&source).unwrap();
     assert!(losses.is_empty(), "{losses:?}");

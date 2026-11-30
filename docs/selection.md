@@ -1,6 +1,7 @@
 # Owned document selections
 
-`selection::DocumentSelection` captures explicit `Line` and `MLine` roots in
+`selection::DocumentSelection` captures explicit `Line`, `MLine`, `Point`, `Circle`, `Arc`,
+`Ellipse`, `LwPolyline`, `Spline`, `Ray` and `XLine` roots in
 ModelSpace, PaperSpace and local block definitions with their supported
 dependencies. The selection is independent of the source `Document`.
 Enable the `selection` Cargo feature for capture and reconstruction. The API
@@ -107,3 +108,25 @@ through `capture_report()`; there is no duplicate mutable report. A successful
 capture with `Missing` requirements is intentionally incomplete and does not
 promise successful reconstruction. See the [field audit](selection-fields.md)
 for the exact supported boundary.
+
+## Common-only typed families
+
+The eight additional families use `SelectionPayload::Entity(Box<EntityType>)`:
+the existing public model is the owned payload. No second geometry DTO is
+maintained. Line and MLine keep their original payload variants. Other enum
+variants, including Line/MLine disguised as Entity, are outside this boundary.
+One dependency description defines owner, layer and linetype slots across
+capture, storage validation and reconstruction; MLINE adds its style slots.
+
+Point additionally captures PDMODE/PDSIZE in `SelectionContext.point_display`.
+The context is present exactly when Point is selected. Reconstruction checks
+that the destination agrees, without changing its global display settings.
+
+The additional enum variant and public context field require updates to
+external exhaustive matches and struct literals. This is a source API change;
+it does not claim to compile every existing consumer unchanged.
+
+The same explicit-resource and destination-owner API can support copying
+between drawings. This extension provides the shared machinery, not a new
+clipboard UI or automatic mapping of every dependency or entity family.
+IFCCAD preservation of Ray/XLine is a separate adapter contribution.

@@ -1,6 +1,6 @@
 # Selection capture field audit
 
-This is the capture boundary against acadrust revision `cec07ce`. Exhaustive
+This is the capture boundary against acadrust revision `c978b989a9f218e281cf923ce1d2668ee4640bd7`. Exhaustive
 struct patterns in capture code force review when supported carriers acquire
 new fields. These classifications concern owned capture, not a durable byte
 layout or a promise to insert arbitrary values into another drawing. See
@@ -9,6 +9,12 @@ layout or a promise to insert arbitrary values into another drawing. See
 | Carrier | Retained typed values | Reference/context rules and exclusions |
 | --- | --- | --- |
 | `Line` | start, end, thickness, normal | common fields below |
+| `Point` | location, thickness, normal, x_axis_angle | common fields; PDMODE/PDSIZE drawing context |
+| `Circle`, `Arc` | center, radius, thickness, normal; Arc angles | common fields |
+| `Ellipse` | center, major_axis, minor_axis_ratio, start/end parameters, normal | common fields |
+| `LwPolyline`, `LwVertex` | vertices, is_closed, plinegen, constant_width, elevation, thickness, normal; each location, bulge, widths, vertex_id | vertex_id is an integer identifier, not a handle |
+| `Spline`, `SplineFlags` | degree, all flags, knots, control/fit points, weights, normal, tolerances, tangents, knot_parameterization, cv_frame_visible, dwg_flags1, dwg_scenario, dxf_flags | all geometry/scalars; both definitions retained in typed storage |
+| `Ray`, `XLine` | base_point, direction | common fields; no surrogate finite line |
 | `MLine` | flags, justification, normal, scale_factor, start_point, style_element_count, vertices | style_handle/style_name retained; separate effective style requirement |
 | `MLineVertex` | position, direction, miter, segments | no reference fields |
 | `MLineSegment` | parameters, area_fill_parameters | complete float bits, no sorting or regeneration |
@@ -63,3 +69,8 @@ Record payloads preserve original fields, while requirements retain interpreted
 roles and effective defaults separately. No sanitization other than the three
 declared entity storage/derived fields is allowed. New supported kinds, slots,
 attachments, storage or reconstruction require their own reviewed boundary.
+
+The common-only field guards also destructure Vector2/Vector3 and exhaustively
+match Color, LineWeight and Transparency. These guards classify fields; geometry
+serialization delegates directly to the existing provider model. The dependency
+description is shared by capture, durable validation and resource binding.

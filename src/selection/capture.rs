@@ -1,4 +1,4 @@
-use super::references::{Reference, SourceIndex};
+use super::references::{describe, EndpointSpec, Reference, SourceIndex};
 use super::*;
 use crate::{
     entities::{EntityCommon, EntityType, Line, MLine, MLineSegment, MLineVertex},
@@ -65,6 +65,14 @@ pub(super) fn capture(
         context: SelectionContext {
             insertion_units: doc.header.insertion_units,
             linetype_scale: doc.header.linetype_scale,
+            point_display: request
+                .roots
+                .iter()
+                .any(|h| matches!(doc.get_entity(*h), Some(EntityType::Point(_))))
+                .then_some(SelectionPointDisplay {
+                    mode: doc.header.point_display_mode,
+                    size: doc.header.point_display_size,
+                }),
         },
     };
     let mut capture = Capture {
@@ -368,12 +376,12 @@ impl Capture<'_> {
     ) -> Result<(), SelectionError> {
         let EntityCommon {
             handle: _,
-            layer,
-            layer_handle,
+            layer: _,
+            layer_handle: _,
             color: _,
             line_weight: _,
-            linetype,
-            linetype_handle,
+            linetype: _,
+            linetype_handle: _,
             linetype_scale: _,
             transparency: _,
             color_name: _,
@@ -422,29 +430,11 @@ impl Capture<'_> {
                 "entity contains attachments or resource/mode semantics outside capture coverage",
             ));
         }
-        let (role, name) = self.owner(k, *owner_handle, *entity_mode)?;
+        let (role, _) = self.owner(k, *owner_handle, *entity_mode)?;
         if role != ContextRole::ModelSpace {
             // Persist explicit ownership for paper and definition members.
             *entity_mode = Some(0);
         }
-        self.requirement(
-            Reference {
-                source: k,
-                slot: SelectionSlot::Owner,
-                handle: Some(*owner_handle),
-                name: Some(name),
-                kind: SelectionRecordKind::Object,
-            },
-            RequirementDisposition::Context(role),
-        );
-        self.reference(Reference {
-            source: k,
-            slot: SelectionSlot::Layer,
-            handle: *layer_handle,
-            name: Some(layer.clone()),
-            kind: SelectionRecordKind::Layer,
-        })?;
-        self.linetype(k, SelectionSlot::LineType, *linetype_handle, linetype)?;
         if raw_record.take().is_some() || had_raw_record {
             self.evidence(
                 Some(k),
@@ -562,8 +552,8 @@ impl Capture<'_> {
                             normal: _,
                             scale_factor: _,
                             start_point: _,
-                            style_handle,
-                            style_name,
+                            style_handle: _,
+                            style_name: _,
                             style_element_count: _,
                             vertices,
                         } = mline;
@@ -580,45 +570,24 @@ impl Capture<'_> {
                             } in segments
                             {}
                         }
-                        let (style_handle, style_name) = (*style_handle, style_name.clone());
                         let had_raw_record = mline.common.raw_record.is_some();
                         let mut mline = mline.clone();
                         self.common(k, had_raw_record, &mut mline.common)?;
-                        let effective = if style_handle.is_none_or(|h| h.is_null()) {
-                            self.evidence(Some(k),Some(SelectionSlot::MLineStyle),CaptureEvidenceCode::ResolvedSourceDefault,"absent/null entity style handle uses the actual source header style");
-                            Some(self.doc.header.current_multiline_style_handle)
-                        } else {
-                            style_handle
-                        };
-                        // A null current source style is a gap, never a name/default repair.
-                        if effective.is_some_and(|h| h.is_null()) {
-                            self.requirement(
-                                Reference {
-                                    source: k,
-                                    slot: SelectionSlot::MLineStyle,
-                                    handle: effective,
-                                    name: Some(style_name),
-                                    kind: SelectionRecordKind::Object,
-                                },
-                                RequirementDisposition::Missing,
-                            );
-                        } else {
-                            self.reference(Reference {
-                                source: k,
-                                slot: SelectionSlot::MLineStyle,
-                                handle: effective,
-                                name: Some(style_name),
-                                kind: SelectionRecordKind::Object,
-                            })?;
-                        }
                         SelectionPayload::MLine(Box::new(mline))
+                    }
+                    entity if super::entity_policy::is_leaf(entity) => {
+                        super::field_coverage::check(entity);
+                        let had_raw_record = entity.common().raw_record.is_some();
+                        let mut entity = entity.clone();
+                        self.common(k, had_raw_record, entity.common_mut())?;
+                        SelectionPayload::Entity(Box::new(entity))
                     }
                     _ => {
                         return Err(error(
                             SelectionErrorKind::UnsupportedContent,
                             Some(k),
                             None,
-                            "only Line and MLine roots are supported",
+                            "root family is outside typed selection coverage",
                         ))
                     }
                 }
@@ -637,7 +606,7 @@ impl Capture<'_> {
                     color: _,
                     color_name: _,
                     book_name: _,
-                    line_type,
+                    line_type: _,
                     line_weight: _,
                     plot_style,
                     is_plottable: _,
@@ -663,7 +632,7 @@ impl Capture<'_> {
                 {
                     return Err(error(SelectionErrorKind::UnsupportedContent,Some(k),None,"xref, material and plot-style layer dependencies are outside capture coverage"));
                 }
-                self.linetype(k, SelectionSlot::LineType, None, line_type)?;
+
                 SelectionPayload::Layer(Box::new(layer.clone()))
             }
             SelectionRecordKind::LineType => {
@@ -716,24 +685,82 @@ impl Capture<'_> {
                     fill_color: _,
                     flags: _,
                 } = style;
-                self.registration(k, style)?;
-                for (
-                    i,
-                    MLineStyleElement {
-                        offset: _,
-                        color: _,
-                        linetype,
-                    },
-                ) in elements.iter().enumerate()
-                {
-                    self.linetype(k, SelectionSlot::StyleElementLineType(i), None, linetype)?;
-                }
+                for MLineStyleElement {
+                    offset: _,
+                    color: _,
+                    linetype: _,
+                } in elements
+                {}
                 SelectionPayload::MLineStyle(Box::new(style.clone()))
             }
         };
-        self.selection
-            .records
-            .push(SelectionRecord { key: k, payload });
+        let record = SelectionRecord { key: k, payload };
+        self.resolve_references(&record)?;
+        self.selection.records.push(record);
+        Ok(())
+    }
+    fn resolve_references(&mut self, record: &SelectionRecord) -> Result<(), SelectionError> {
+        for spec in describe(record)? {
+            let key = record.key;
+            match spec.endpoint {
+                EndpointSpec::Owner { handle } => {
+                    let common =
+                        super::entity_policy::common(&record.payload).expect("root common");
+                    let (role, name) = self.owner(key, handle, common.entity_mode)?;
+                    self.requirement(
+                        Reference {
+                            source: key,
+                            slot: spec.slot,
+                            handle: Some(handle),
+                            name: Some(name),
+                            kind: spec.target_kind,
+                        },
+                        RequirementDisposition::Context(role),
+                    );
+                }
+                EndpointSpec::StyleRegistration { .. } => {
+                    let SelectionPayload::MLineStyle(style) = &record.payload else {
+                        unreachable!()
+                    };
+                    self.registration(key, style)?;
+                }
+                EndpointSpec::SourceDefault { name } => {
+                    self.evidence(
+                        Some(key),
+                        Some(spec.slot.clone()),
+                        CaptureEvidenceCode::ResolvedSourceDefault,
+                        "absent/null entity style handle uses the actual source header style",
+                    );
+                    let handle = Some(self.doc.header.current_multiline_style_handle);
+                    let reference = Reference {
+                        source: key,
+                        slot: spec.slot,
+                        handle,
+                        name: Some(name),
+                        kind: spec.target_kind,
+                    };
+                    if handle.is_some_and(|h| h.is_null()) {
+                        self.requirement(reference, RequirementDisposition::Missing);
+                    } else {
+                        self.reference(reference)?;
+                    }
+                }
+                EndpointSpec::Stored { handle, name }
+                | EndpointSpec::Inheritance { handle, name, .. } => {
+                    if spec.target_kind == SelectionRecordKind::LineType {
+                        self.linetype(key, spec.slot, handle, &name)?;
+                    } else {
+                        self.reference(Reference {
+                            source: key,
+                            slot: spec.slot,
+                            handle,
+                            name: Some(name),
+                            kind: spec.target_kind,
+                        })?;
+                    }
+                }
+            }
+        }
         Ok(())
     }
     fn registration(

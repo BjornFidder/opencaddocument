@@ -8,7 +8,7 @@ pub(super) const BODY_LIMIT: usize = 64 * 1024 * 1024;
 pub(super) const COUNT_LIMIT: usize = 262_144;
 pub(super) const VALUE_LIMIT: usize = 1_048_576;
 pub(super) const STRING_LIMIT: usize = 1_048_576;
-const DEPTH_LIMIT: usize = 16;
+pub(super) const DEPTH_LIMIT: usize = 16;
 
 type Result<T> = std::result::Result<T, SelectionStorageError>;
 
@@ -18,6 +18,7 @@ pub(super) enum Version {
     V1 = 1,
     V2 = 2,
     V3 = 3,
+    V4 = 4,
 }
 
 impl Version {
@@ -54,6 +55,7 @@ pub(super) fn body(bytes: &[u8]) -> Result<(Version, &[u8])> {
         [0, 1] => Version::V1,
         [0, 2] => Version::V2,
         [0, 3] => Version::V3,
+        [0, 4] => Version::V4,
         _ => {
             return Err(error(
                 Kind::UnsupportedVersion,
@@ -93,15 +95,16 @@ pub(super) fn body(bytes: &[u8]) -> Result<(Version, &[u8])> {
         ));
     }
     let body = &bytes[HEADER..];
-    preflight(body)?;
+    preflight(body, version)?;
     Ok((version, body))
 }
 
-fn preflight(body: &[u8]) -> Result<()> {
+fn preflight(body: &[u8], version: Version) -> Result<()> {
     let mut scan = Scanner {
         input: body,
         pos: 0,
         remaining_values: VALUE_LIMIT,
+        floats: version == Version::V4,
     };
     scan.value(0, false)?;
     if scan.pos != body.len() {
@@ -118,6 +121,7 @@ struct Scanner<'a> {
     input: &'a [u8],
     pos: usize,
     remaining_values: usize,
+    floats: bool,
 }
 
 impl<'a> Scanner<'a> {
@@ -172,6 +176,10 @@ impl<'a> Scanner<'a> {
         }
         let (len, map) = match marker {
             0x00..=0x7f | 0xc0 | 0xc2..=0xc3 | 0xe0..=0xff => return Ok(()),
+            0xcb if self.floats => {
+                self.take(8)?;
+                return Ok(());
+            }
             0xcc..=0xd3 => {
                 self.take(1 << ((marker - 0xcc) & 3))?;
                 return Ok(());
@@ -236,7 +244,7 @@ impl BoundedFrame {
     pub(super) fn finish(mut self) -> Result<Vec<u8>> {
         let size = self.bytes.len() - HEADER;
         self.bytes[11..15].copy_from_slice(&(size as u32).to_be_bytes());
-        preflight(&self.bytes[HEADER..])?;
+        body(&self.bytes)?;
         Ok(self.bytes)
     }
 }

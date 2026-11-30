@@ -24,6 +24,7 @@ fn at(path: String, message: impl Into<String>) -> SelectionStorageError {
 fn record_identity(payload: &SelectionPayload) -> SelectionRecordKey {
     use SelectionRecordKind::*;
     let (kind, handle) = match payload {
+        SelectionPayload::Entity(v) => (Entity, v.common().handle),
         SelectionPayload::Line(v) => (Entity, v.common.handle),
         SelectionPayload::MLine(v) => (Entity, v.common.handle),
         SelectionPayload::MLineStyle(v) => (Object, v.handle),
@@ -42,28 +43,8 @@ fn record_name(payload: &SelectionPayload) -> Option<&str> {
     }
 }
 
-fn slot_count(payload: &SelectionPayload) -> usize {
-    match payload {
-        SelectionPayload::Line(_) => 3,
-        SelectionPayload::MLine(_) => 4,
-        SelectionPayload::Layer(_) => 1,
-        SelectionPayload::LineType(_) => 0,
-        SelectionPayload::MLineStyle(v) => 1 + v.elements.len(),
-    }
-}
-
 fn source_default(payload: &SelectionPayload) -> bool {
     matches!(payload, SelectionPayload::MLine(v) if v.style_handle.is_none_or(|h| h.is_null()))
-}
-
-fn linetype_role(name: &str) -> Option<ContextRole> {
-    if name.is_empty() || name.eq_ignore_ascii_case("BYLAYER") {
-        Some(ContextRole::ByLayer)
-    } else if name.eq_ignore_ascii_case("BYBLOCK") {
-        Some(ContextRole::ByBlock)
-    } else {
-        None
-    }
 }
 
 fn matches_source(req: &SelectionRequirement, handle: Option<Handle>, name: &str) -> bool {
@@ -74,19 +55,22 @@ fn resource_kind(
     payload: &SelectionPayload,
     req: &SelectionRequirement,
 ) -> std::result::Result<Option<SelectionRecordKind>, &'static str> {
+    use crate::selection::references::{describe_payload, EndpointSpec};
     use RequirementDisposition::*;
-    use SelectionRecordKind as RecordKind;
-    use SelectionSlot::*;
-    let common = match payload {
-        SelectionPayload::Line(v) => Some(&v.common),
-        SelectionPayload::MLine(v) => Some(&v.common),
-        _ => None,
-    };
-    let (kind, name, handle) = match (&req.slot, payload, common) {
-        (Owner, _, Some(c)) => {
+    let spec = describe_payload(req.source, payload)
+        .map_err(|_| "unsupported source payload")?
+        .into_iter()
+        .find(|s| s.slot == req.slot)
+        .ok_or("slot is incompatible with source payload")?;
+    let kind = spec.target_kind;
+    let (handle, name, inherited) = match spec.endpoint {
+        EndpointSpec::Owner { handle: _ } => {
+            let c =
+                super::super::entity_policy::common(payload).ok_or("owner without root common")?;
             let valid_role = match (&req.disposition, req.source_name.as_deref()) {
                 (Context(ContextRole::ModelSpace), Some(name)) => {
                     name.eq_ignore_ascii_case("*Model_Space")
+                        && matches!(c.entity_mode, None | Some(0 | 2))
                 }
                 (Context(ContextRole::PaperSpace), Some(name)) => {
                     super::super::layout::paper_block_name(name) && c.entity_mode == Some(0)
@@ -106,10 +90,10 @@ fn resource_kind(
                 Err("inconsistent block owner requirement")
             };
         }
-        (StyleRegistration, SelectionPayload::MLineStyle(v), _) => {
-            return if matches_source(req, Some(v.owner), &v.name)
+        EndpointSpec::StyleRegistration { handle, name } => {
+            return if matches_source(req, Some(handle), &name)
                 && (req.disposition == Missing
-                    || (!v.owner.is_null()
+                    || (!handle.is_null()
                         && req.disposition == Context(ContextRole::MLineStyleDictionary)))
             {
                 Ok(None)
@@ -117,38 +101,22 @@ fn resource_kind(
                 Err("inconsistent MLINESTYLE registration requirement")
             };
         }
-        (Layer, _, Some(c)) => (RecordKind::Layer, c.layer.as_str(), c.layer_handle),
-        (LineType, _, Some(c)) => (RecordKind::LineType, c.linetype.as_str(), c.linetype_handle),
-        (LineType, SelectionPayload::Layer(v), _) => {
-            (RecordKind::LineType, v.line_type.as_str(), None)
-        }
-        (StyleElementLineType(i), SelectionPayload::MLineStyle(v), _) => {
-            let el = v
-                .elements
-                .get(*i)
-                .ok_or("style element index is out of range")?;
-            (RecordKind::LineType, el.linetype.as_str(), None)
-        }
-        (MLineStyle, SelectionPayload::MLine(v), _) => {
-            let handle = v
-                .style_handle
-                .filter(|h| !h.is_null())
-                .or(req.source_handle)
+        EndpointSpec::Stored { handle, name } => (handle, name, None),
+        EndpointSpec::Inheritance { handle, name, role } => (handle, name, Some(role)),
+        EndpointSpec::SourceDefault { name } => {
+            let handle = req
+                .source_handle
                 .ok_or("effective MLINESTYLE handle is missing from requirement")?;
             if handle.is_null() && req.disposition != Missing {
                 return Err("a null effective style handle requires a missing disposition");
             }
-            (RecordKind::Object, v.style_name.as_str(), Some(handle))
+            (Some(handle), name, None)
         }
-        _ => return Err("slot is incompatible with source payload"),
     };
-    if !matches_source(req, handle, name) {
+    if !matches_source(req, handle, &name) {
         return Err("requirement disagrees with the stored source handle or name");
     }
-    if let Some(role) = (kind == RecordKind::LineType)
-        .then(|| linetype_role(name))
-        .flatten()
-    {
+    if let Some(role) = inherited {
         return if req.disposition == Context(role)
             || (req.disposition == Missing && handle.is_some_and(|h| !h.is_null()))
         {
@@ -188,6 +156,13 @@ pub(super) fn selection(s: &DocumentSelection, version: frame::Version) -> Resul
     if s.namespace.trim().is_empty() {
         return Err(at("/namespace".into(), "selection namespace is empty"));
     }
+    let has_point = s.records.iter().any(|r| matches!(&r.payload, SelectionPayload::Entity(e) if matches!(e.as_ref(),crate::EntityType::Point(_))));
+    if has_point != s.context.point_display.is_some() {
+        return Err(at(
+            "/context/point_display".into(),
+            "Point display context must be present exactly when Point is captured",
+        ));
+    }
     let mut records = BTreeMap::new();
     let mut identities = BTreeSet::new();
     let mut style_dictionary = None;
@@ -200,6 +175,18 @@ pub(super) fn selection(s: &DocumentSelection, version: frame::Version) -> Resul
                 format!("/records/{i}/key"),
                 "invalid or duplicate record identity",
             ));
+        }
+        if let SelectionPayload::Entity(e) = &r.payload {
+            if version != frame::Version::V4
+                || !super::super::entity_policy::is_leaf(e)
+                || !super::super::entity_policy::retained_common(e.common())
+            {
+                return Err(at(
+                    format!("/records/{i}/payload"),
+                    "unsupported generic family or common attachment",
+                ));
+            }
+            super::super::field_coverage::check(e);
         }
         records.insert(r.key, &r.payload);
         if let SelectionPayload::MLineStyle(v) = &r.payload {
@@ -302,7 +289,10 @@ pub(super) fn selection(s: &DocumentSelection, version: frame::Version) -> Resul
         }
     }
     for (i, r) in s.records.iter().enumerate() {
-        if slot_counts.get(&r.key).copied().unwrap_or(0) != slot_count(&r.payload) {
+        let expected = super::super::references::describe(r)
+            .map_err(|e| at(format!("/records/{i}"), e.message))?
+            .len();
+        if slot_counts.get(&r.key).copied().unwrap_or(0) != expected {
             return Err(at(
                 format!("/records/{i}"),
                 "record does not have exactly its required slots",
@@ -413,7 +403,11 @@ fn evidence(
                     slot.is_none()
                         && matches!(
                             payload,
-                            Some(SelectionPayload::Line(_) | SelectionPayload::MLine(_))
+                            Some(
+                                SelectionPayload::Line(_)
+                                    | SelectionPayload::MLine(_)
+                                    | SelectionPayload::Entity(_)
+                            )
                         ),
                 )
             }
@@ -448,4 +442,38 @@ fn evidence(
         return Err(at("/report".into(), "required evidence is missing"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod model_owner_tests {
+    use super::*;
+    #[test]
+    fn generic_model_owner_rejects_unreviewed_entity_modes() {
+        let mut source = crate::Document::new();
+        let root = source
+            .add_entity(crate::EntityType::Ray(crate::entities::Ray::new(
+                crate::Vector3::ZERO,
+                crate::Vector3::UNIT_X,
+            )))
+            .unwrap();
+        let mut request = CaptureRequest::new("mode boundary", vec![root]);
+        request.external.insert(SelectionRecordKey {
+            kind: SelectionRecordKind::Layer,
+            handle: source.layers.get("0").unwrap().handle,
+        });
+        let mut s = DocumentSelection::capture(&source, &request)
+            .unwrap()
+            .selection;
+        assert!(selection(&s, frame::Version::V4).is_ok());
+        for mode in [1, 3, 255] {
+            let SelectionPayload::Entity(e) = &mut s.records[0].payload else {
+                panic!()
+            };
+            e.common_mut().entity_mode = Some(mode);
+            assert!(
+                selection(&s, frame::Version::V4).is_err(),
+                "unsupported model owner mode {mode}"
+            );
+        }
+    }
 }

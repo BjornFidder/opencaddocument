@@ -121,16 +121,18 @@ impl NameInventory {
             if let EntityType::MLine(v) = entity {
                 mark(Object, &v.style_name);
             }
-            complete &= matches!(
-                entity,
-                EntityType::Line(_)
+            complete &= (super::super::entity_policy::is_leaf(entity)
+                || matches!(
+                    entity,
+                    EntityType::Line(_)
                     | EntityType::MLine(_)
                     | EntityType::Block(_)
                     | EntityType::BlockEnd(_)
                     // Viewport resource links outside the common fields are
                     // handles or belong to the separate plot-style domain.
                     | EntityType::Viewport(_)
-            ) && common.raw_record.is_none()
+                ))
+                && common.raw_record.is_none()
                 && common.extended_data.records().is_empty()
                 && common.extended_data.raw_dwg_eed.is_empty();
         }
@@ -330,6 +332,28 @@ impl<'a> Catalog<'a> {
     ) -> Result<Binding, ReconstructionBlocker> {
         use ReconstructionBlockerKind as K;
         let error = |code, target, msg| blocked(code, key, Some(slot.clone()), target, msg);
+        let payload = self
+            .records
+            .get(&key)
+            .ok_or_else(|| error(K::MissingDependency, None, "source record is absent"))?;
+        let spec = super::super::references::describe_payload(key, payload)
+            .map_err(|_| error(K::IncompatibleResource, None, "unsupported source payload"))?
+            .into_iter()
+            .find(|spec| spec.slot == *slot)
+            .ok_or_else(|| {
+                error(
+                    K::MissingDependency,
+                    None,
+                    "slot is outside source coverage",
+                )
+            })?;
+        if spec.target_kind != kind {
+            return Err(error(
+                K::InvalidBinding,
+                None,
+                "binding role disagrees with source slot",
+            ));
+        }
         let req = self
             .slot(key, slot)
             .ok_or_else(|| error(K::MissingDependency, None, "required slot is absent"))?;

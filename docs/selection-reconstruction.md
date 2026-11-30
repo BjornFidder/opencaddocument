@@ -1,7 +1,8 @@
 # Reconstructing an owned selection
 
 `DocumentSelection::reconstruct_available` adds explicitly requested
-ModelSpace Line and MLINE roots to a candidate cloned from the current Document.
+supported roots to a candidate cloned from the current Document, in ModelSpace,
+PaperSpace or an existing local block definition.
 Enable the `selection` Cargo feature to use this API.
 Capture or reopen the selection before calling it. Reopening uses the
 optional `selection-storage` feature.
@@ -75,7 +76,7 @@ the requested name in the style dictionary and in every rebound MLINE.
 
 The creation check compares case-insensitive names against both occupied
 names and existing references. New names must also fit DWG text lengths
-in the target version and encoding. The check inspects typed Line and MLINE records,
+in the target version and encoding. The check inspects supported typed roots,
 block markers, qualified tables and constructor scaffold, including the
 current layer, linetype and multiline style names in the header. A target
 with an unqualified name carrier blocks creation. For instance, an existing
@@ -134,3 +135,37 @@ The candidate has independent drawing content. Its allocator reserves one
 batch for the required entities, resources and scaffold. Reserved handles are
 local to that candidate. History or preservation retention remains the
 responsibility of the caller.
+
+## Additional typed leaves
+
+Point, Circle, Arc, Ellipse, LwPolyline, Spline, Ray and XLine use the same owner,
+resource, handle and draw-order planning as Line/MLINE. Identity does not
+normalize geometry. Translate delegates to the codec WCS translation, including
+OCS centers and polyline elevation; directions, normals and spline tangents
+are not translated. Nonfinite geometry or translated results block that root.
+Checks also require nonzero normals/directions, positive Circle/Arc radius,
+Ellipse ratio in (0,1], two polyline vertices and nonnegative widths. Splines
+need a valid control or fit definition: degree/count/domain, monotone knots,
+and empty or positive matching weights. Both source definitions remain retained.
+These are admission checks, not a second geometry evaluator.
+
+Point display mode and size must match the target bit-for-bit, with finite
+sizes. A mismatch yields ContextMismatch only for Point; other roots continue.
+The target header is never changed to make a Point qualify.
+
+The pinned codec does not yet census Spline/Ray/XLine geometry. A private
+reservation adapter temporarily substitutes only those handle-free geometries
+with Point images carrying their exact common state, runs the unchanged codec
+census, and restores the exact original shared images on success or failure.
+Exhaustive field guards qualify that geometry has no extra handles. Raw backing,
+common attachments, dangling references, other carriers and allocation floors
+remain subject to the existing census. Nothing is inserted as a Point.
+
+The compact physical gallery exercises all ten root kinds plus a fit-only
+Spline in ModelSpace, two layouts and Inner nested in Outer. Both current outer
+INSERT transforms survive moving/rotating one between capture and restoration.
+Sparse SortEnts insertion is checked after DWG/DXF reopening. DWG retains the
+fit-only representation; DXF may add derived control data to a fit-only spline.
+The tests check the original fit points independently. Combined control/fit and
+nondefault Spline metadata have typed-storage evidence, not a claim of exact
+preservation of every field by every physical writer.

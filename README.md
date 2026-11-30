@@ -59,7 +59,9 @@ DWG and DXF reading and writing come from
 [acadrust](https://github.com/hakanaktt/acadrust).
 
 Enable the `selection` Cargo feature to use `selection::DocumentSelection` for
-owned capture and inspection of explicit ModelSpace Line/MLINE selections,
+owned capture and reconstruction of explicit Line/MLINE, Point, Circle, Arc,
+Ellipse, LwPolyline, Spline, Ray and XLine selections in ModelSpace, paper layouts
+and existing local block definitions, with
 their layers, simple linetypes and MLINESTYLE
 dependencies. It keeps separate included, external, missing and contextual
 requirements. See [owned selections](docs/selection.md) and the
@@ -68,7 +70,7 @@ also enables `selection` and provides [versioned storage](docs/selection-storage
 The [reconstruction API](docs/selection-reconstruction.md) builds an independent
 candidate from an explicit subset and reports the result for each requested root.
 The optional [MLINE preservation pilot](docs/ifcx-mline-preservation.md)
-uses these APIs to save and reopen ModelSpace MLINEs in IFCCAD.
+uses these APIs for MLINEs in IFCCAD. Ray/XLine adapter integration remains separate.
 
 ## Logical IFCCAD conversion
 

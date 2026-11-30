@@ -3,6 +3,8 @@
 use super::{DocumentSelection, RequirementDisposition};
 
 mod frame;
+mod model;
+mod strict;
 mod validate;
 mod wire;
 
@@ -59,7 +61,7 @@ fn error(kind: SelectionStorageErrorKind, message: impl Into<String>) -> Selecti
 
 /// Write one selection using the earliest storage version that can represent its owners.
 pub fn encode(selection: &DocumentSelection) -> Result<Vec<u8>> {
-    let version = selection
+    let mut version = selection
         .requirements()
         .iter()
         .filter_map(|r| match r.disposition {
@@ -68,6 +70,13 @@ pub fn encode(selection: &DocumentSelection) -> Result<Vec<u8>> {
         })
         .max()
         .unwrap_or(frame::Version::V1);
+    if selection
+        .records()
+        .iter()
+        .any(|r| matches!(r.payload, super::SelectionPayload::Entity(_)))
+    {
+        version = frame::Version::V4;
+    }
     validate::selection(selection, version)?;
     wire::write(selection, version)
 }
@@ -75,7 +84,7 @@ pub fn encode(selection: &DocumentSelection) -> Result<Vec<u8>> {
 /// Read one versioned selection into owned model values.
 pub fn decode(bytes: &[u8]) -> Result<DocumentSelection> {
     let (version, body) = frame::body(bytes)?;
-    let selection = wire::read(body)?;
+    let selection = wire::read(body, version)?;
     validate::selection(&selection, version)?;
     Ok(selection)
 }
