@@ -319,6 +319,8 @@ pub(super) fn decode(
             text.tracking = t.tracking;
             set_flags(&mut text, t.text_flags);
             text.font = Some(IfccadLeaderGraphicFont {
+                primary_source: None,
+                big_font_source: None,
                 family: t.family,
                 font_file: t.font_file,
                 big_font_file: t.big_font_file,
@@ -345,6 +347,8 @@ pub(super) fn decode(
                 text.tracking = style.tracking;
                 set_flags(&mut text, style.text_flags);
                 text.font = Some(IfccadLeaderGraphicFont {
+                    primary_source: None,
+                    big_font_source: None,
                     family: String::new(),
                     font_file: decode_legacy(&style.font_file, bindings)?,
                     big_font_file: decode_legacy(&style.big_font_file, bindings)?,
@@ -366,7 +370,7 @@ fn encode_text(
     let position = vector(text.position);
     let normal = vector(text.normal);
     let direction = vector(text.direction);
-    let Some(font) = &text.font else {
+    let Some(mut font) = text.font.clone() else {
         if text.processing != Processing::Interpreted
             || flags(text).iter().any(|flag| *flag)
             || text.tracking != 1.
@@ -386,6 +390,17 @@ fn encode_text(
             oblique_angle: text.oblique_angle,
         }));
     };
+    if let Some(id) = font.primary_source {
+        font.font_file = super::super::file_sources::cad_path(super::super::file_sources::source(
+            bindings.drawing,
+            id,
+        )?)?;
+    }
+    if let Some(id) = font.big_font_source {
+        font.big_font_file = super::super::file_sources::cad_path(
+            super::super::file_sources::source(bindings.drawing, id)?,
+        )?;
+    }
     match (font.bold, font.italic, font.charset, font.pitch_family) {
         (Some(bold), Some(italic), Some(charset), Some(pitch_family)) => {
             Ok(CheckedProxyGraphicRecord::Command(Cad::StyledUnicodeText(

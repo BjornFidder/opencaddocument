@@ -591,7 +591,7 @@ pub(super) fn read(
     if let Some(model) = layout_handle(document, document.header.model_space_block_handle) {
         if let Some(ObjectType::Layout(layout)) = document.objects.get_mut(&model) {
             settings_in(layout, &drawing.model.settings, losses);
-            plot_styles::source_in(drawing, drawing.model.id, layout, losses);
+            plot_styles::source_in(drawing, drawing.model.id, layout, losses)?;
         }
     }
     let mut papers: Vec<&IfccadPaperLayout> = drawing.paper_layouts.iter().collect();
@@ -614,7 +614,7 @@ pub(super) fn read(
         };
         layout.tab_order = i16::try_from(paper.tab_index).unwrap_or(i16::MAX);
         settings_in(layout, &paper.settings, losses);
-        plot_styles::source_in(drawing, paper.id, layout, losses);
+        plot_styles::source_in(drawing, paper.id, layout, losses)?;
         owners.push(layout.block_record);
     }
     // Every sheet, the untouched one of a new drawing too, gets its markers

@@ -721,6 +721,7 @@ fn format_codes(format: &Format) -> String {
     let mut out = String::new();
     if let Some(font) = &format.font {
         let (code, name) = match (&font.family, &font.cad_font_name) {
+            (_, Some(name)) if font.primary_source.is_some() => ("\\F", name),
             (Some(family), _) => ("\\f", family),
             (None, Some(name)) => ("\\F", name),
             (None, None) => ("", &String::new()),
@@ -985,6 +986,8 @@ pub(super) fn mtext_in(
     names: &Names,
     losses: &mut Losses,
 ) -> Option<EntityType> {
+    let materialized = file_fonts::materialize_text(names, mtext).ok()?;
+    let mtext = &materialized;
     let style = names.styles.get(&mtext.style_id)?;
     if mtext.backward || mtext.upside_down {
         losses.note("MText mirroring");

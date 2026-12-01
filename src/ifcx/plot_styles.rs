@@ -1,5 +1,7 @@
 use acadrust::objects::{Layout, ObjectType, PlaceHolder};
-use ifccad::{IfccadPlotStyle as Style, IfccadPlotStyleSource, IfccadPlotStyleTableKind as Kind};
+use ifccad::{
+    IfccadExternalSource, IfccadExternalSourceContent as Content, IfccadPlotStyle as Style,
+};
 
 use super::*;
 
@@ -12,26 +14,28 @@ pub(super) fn validate_cad_bindings(drawing: &IfccadDocument) -> Result<(), Erro
             .map(|layout| (layout.id, layout.name.as_str())),
     );
     validate_cad_sources(layouts.filter_map(|(id, layout)| {
-        let source = styles.sources.get(styles.layout_sources.get(&id)?)?;
+        let id = styles.layout_sources.get(&id)?;
+        let source = drawing.external_sources.iter().find(|s| s.id == *id)?;
         Some((layout, source))
     }))
 }
 
 pub(super) fn validate_cad_sources<'a>(
-    layouts: impl IntoIterator<Item = (&'a str, &'a IfccadPlotStyleSource)>,
+    layouts: impl IntoIterator<Item = (&'a str, &'a IfccadExternalSource)>,
 ) -> Result<(), Error> {
     let mut names = BTreeMap::new();
     for (layout, source) in layouts {
-        let Some(hash) = source.sha256.as_deref() else {
+        let Some(hash) = source.source.sha256() else {
             continue;
         };
+        let path = file_sources::cad_path(source)?;
         let (first_layout, first_hash) = names
-            .entry(source.file_name.to_ascii_lowercase())
+            .entry(path.to_ascii_lowercase())
             .or_insert((layout, hash));
         if *first_hash != hash {
             return Err(annotation::invalid(&format!(
                 "Layouts {first_layout:?} and {layout:?} bind different plot style tables named {:?}. CAD requires distinct file names for these tables.",
-                source.file_name,
+                path,
             )));
         }
     }
@@ -43,48 +47,38 @@ pub(super) fn source_out(writer: &mut Writer<'_>, layout: &Layout, id: u64) {
     if name.is_empty() || name.eq_ignore_ascii_case("None") {
         return;
     }
-    let (kind, extension) = if writer.document.header.plotstyle_mode {
-        (Kind::Ctb, "ctb")
+    let (content, extension) = if writer.document.header.plotstyle_mode {
+        (Content::Ctb { sha256: None }, "ctb")
     } else {
-        (Kind::Stb, "stb")
+        (Content::Stb { sha256: None }, "stb")
     };
-    let valid_name = !name
-        .chars()
-        .any(|ch| ch.is_control() || matches!(ch, '/' | '\\' | ':'))
-        && name.rsplit_once('.').is_some_and(|(stem, ext)| {
-            !stem.trim().is_empty()
-                && !matches!(stem, "." | "..")
-                && ext.eq_ignore_ascii_case(extension)
-        });
-    if !valid_name {
+    if name.chars().any(char::is_control)
+        || !name.rsplit_once('.').is_some_and(|(stem, ext)| {
+            !stem.trim().is_empty() && ext.eq_ignore_ascii_case(extension)
+        })
+    {
         writer.losses.located_loss(
             layout.handle,
             format!(
-                "Layout {:?}: incompatible or invalid plot-style table {name:?} omitted.",
+                "Layout {:?}: incompatible plot-style file {name:?}",
                 layout.name
             ),
         );
         return;
     }
-    let styles = &mut writer.drawing.plot_styles;
-    let source = styles
-        .sources
-        .iter()
-        .find_map(|(&id, source)| (source.kind == kind && source.file_name == *name).then_some(id));
-    let source = source.unwrap_or_else(|| {
-        let id = styles.next_source_id;
-        styles.next_source_id += 1;
-        styles.sources.insert(
-            id,
-            IfccadPlotStyleSource {
-                kind,
-                file_name: name.clone(),
-                sha256: None,
-            },
-        );
-        id
-    });
-    styles.layout_sources.insert(id, source);
+    match file_sources::register(
+        writer,
+        file_sources::Key::new(layout.handle, file_sources::Role::PlotStyle),
+        name,
+        content,
+    ) {
+        Ok(source) => {
+            writer.drawing.plot_styles.layout_sources.insert(id, source);
+        }
+        Err(error) => writer
+            .losses
+            .located_loss(layout.handle, format!("Layout {:?}: {error}", layout.name)),
+    }
 }
 
 pub(super) fn source_in(
@@ -92,24 +86,28 @@ pub(super) fn source_in(
     id: u64,
     layout: &mut Layout,
     losses: &mut Losses,
-) {
-    let styles = &drawing.plot_styles;
-    if let Some(source) = styles
-        .layout_sources
-        .get(&id)
-        .and_then(|id| styles.sources.get(id))
+) -> Result<(), Error> {
+    let Some(id) = drawing.plot_styles.layout_sources.get(&id) else {
+        return Ok(());
+    };
+    layout.plot_style_sheet = file_sources::source(drawing, *id)
+        .and_then(file_sources::cad_path)
+        .map_err(|error| Error::from(format!("Layout {:?}: {error}", layout.name)))?;
+    if drawing
+        .external_sources
+        .iter()
+        .find(|s| s.id == *id)
+        .is_some_and(|s| s.source.sha256().is_some())
     {
-        layout.plot_style_sheet.clone_from(&source.file_name);
-        if source.sha256.is_some() {
-            losses.located_loss(
-                layout.handle,
-                format!(
-                    "Layout {:?}: CAD stores the table name {:?} without its SHA-256.",
-                    layout.name, source.file_name,
-                ),
-            );
-        }
+        losses.located_loss(
+            layout.handle,
+            format!(
+                "Layout {:?}: CAD stores the plot file location without its SHA-256.",
+                layout.name
+            ),
+        );
     }
+    Ok(())
 }
 
 fn named_out(document: &Document, handle: Handle) -> Option<Style> {

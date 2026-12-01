@@ -1,5 +1,4 @@
 #![cfg(feature = "ifcx")]
-use ifccad::line_pattern::SymbolSource;
 use ifccad::text::{FontRequest, TextStyleProperties};
 use ifccad::*;
 use opencaddocument::Ifcx;
@@ -107,6 +106,39 @@ fn broken_marker_style_is_not_a_missing_external_file() {
     assert!(Ifcx.export_ifccad(&cad).is_err());
 }
 
+fn requested_descriptor(drawing: &IfccadDocument) -> FontRequest {
+    let mut font = drawing
+        .text_styles
+        .iter()
+        .find(|s| s.name == "Requested")
+        .unwrap()
+        .properties
+        .font
+        .clone();
+    for (id, expected) in [
+        (
+            font.primary_source.take().unwrap(),
+            IfccadExternalSourceFormat::Font,
+        ),
+        (
+            font.big_font_source.take().unwrap(),
+            IfccadExternalSourceFormat::Shx,
+        ),
+    ] {
+        assert_eq!(
+            drawing
+                .external_sources
+                .iter()
+                .find(|s| s.id == id)
+                .unwrap()
+                .source
+                .format(),
+            expected
+        );
+    }
+    font
+}
+
 #[test]
 fn style_font_names_and_face_fields_survive() {
     // Literal flags from ODA DWG specification 5.4.1, section20.4.56.
@@ -132,6 +164,8 @@ fn style_font_names_and_face_fields_survive() {
             italic: Some(italic),
             charset: Some(charset),
             pitch: Some(pitch),
+            primary_source: None,
+            big_font_source: None,
         };
         let id = drawing.id_counters.allocate_text_style_id().unwrap();
         drawing.text_styles.push(IfccadTextStyle {
@@ -144,32 +178,11 @@ fn style_font_names_and_face_fields_survive() {
         let style = cad.document.text_styles.get("Requested").unwrap();
         assert_eq!(style.true_type_font_flags, flags);
         let native = Ifcx.export_ifccad(&cad.document).unwrap();
-        assert_eq!(
-            native
-                .drawing
-                .text_styles
-                .iter()
-                .find(|s| s.name == "Requested")
-                .unwrap()
-                .properties
-                .font,
-            font
-        );
+        assert_eq!(requested_descriptor(&native.drawing), font);
         for format in ["dwg", "ascii", "binary"] {
             let reopened = physical(&cad.document, format);
             let native = Ifcx.export_ifccad(&reopened).unwrap();
-            assert_eq!(
-                native
-                    .drawing
-                    .text_styles
-                    .iter()
-                    .find(|s| s.name == "Requested")
-                    .unwrap()
-                    .properties
-                    .font,
-                font,
-                "{format}"
-            );
+            assert_eq!(requested_descriptor(&native.drawing), font, "{format}");
             let wire = encode_ifccad_document(&native.drawing).unwrap();
             assert!(load_ifccad_bytes(wire.bytes(), Default::default()).is_ok());
         }
@@ -184,14 +197,16 @@ fn equal_named_shx_sources_keep_distinct_style_records() {
     )
     .unwrap()
     .into_document();
-    drawing.id_counters.next_symbol_source_id = 3;
+    drawing.id_counters.next_external_source_id = 3;
     for id in [1, 2] {
-        drawing.symbol_sources.push(IfccadSymbolSource {
-            id: IfccadSymbolSourceId(id),
-            source: SymbolSource::Shx {
+        drawing.external_sources.push(IfccadExternalSource {
+            id: IfccadExternalSourceId(id),
+            name: "missing.shx".into(),
+            location: IfccadExternalSourceLocation::SearchFileName {
                 file_name: "missing.shx".into(),
-                cad_file_name: None,
             },
+            cad_path_spelling: None,
+            source: IfccadExternalSourceContent::Shx {},
         });
     }
     drawing.id_counters.next_line_pattern_id = 2;
@@ -199,12 +214,12 @@ fn equal_named_shx_sources_keep_distinct_style_records() {
         id: IfccadLinePatternId(1),
         name: "SharedSource".into(),
         description: None,
-        pattern: vec![0, 1]
+        pattern: vec![1, 1, 2]
             .into_iter()
-            .map(|_| ifccad::line_pattern::LinePatternElement {
+            .map(|source| ifccad::line_pattern::LinePatternElement {
                 length: 10.,
                 marker: Some(IfccadLinePatternMarker::Symbol {
-                    symbol_source_id: IfccadSymbolSourceId(1),
+                    symbol_source_id: IfccadExternalSourceId(source),
                     shape_number: 42,
                     transform: Default::default(),
                 }),
@@ -223,7 +238,15 @@ fn equal_named_shx_sources_keep_distinct_style_records() {
     for format in ["dwg", "ascii", "binary"] {
         let reopened = physical(&converted.document, format);
         let restored = Ifcx.export_ifccad(&reopened).unwrap().drawing;
-        assert_eq!(restored.symbol_sources.len(), 2, "{format}");
+        assert_eq!(
+            restored
+                .external_sources
+                .iter()
+                .filter(|s| matches!(s.source, IfccadExternalSourceContent::Shx {}))
+                .count(),
+            2,
+            "{format}"
+        );
         let pattern = restored
             .line_patterns
             .iter()
@@ -240,15 +263,7 @@ fn equal_named_shx_sources_keep_distinct_style_records() {
             })
             .collect();
         assert_eq!(refs[0], refs[1], "{format}: shared source");
-        assert_eq!(
-            restored
-                .symbol_sources
-                .iter()
-                .filter(|s| s.id != refs[0])
-                .count(),
-            1,
-            "{format}: independent unused source"
-        );
+        assert_ne!(refs[0], refs[2], "{format}: independent consumed source");
     }
 }
 
@@ -260,13 +275,29 @@ fn original_shx_path_is_retained_in_both_directions() {
     )
     .unwrap()
     .into_document();
-    drawing.id_counters.next_symbol_source_id = 2;
-    drawing.symbol_sources.push(IfccadSymbolSource {
-        id: IfccadSymbolSourceId(1),
-        source: SymbolSource::Shx {
-            file_name: "missing.shx".into(),
-            cad_file_name: Some(r"C:\project\missing.shx".into()),
+    drawing.id_counters.next_external_source_id = 2;
+    drawing.external_sources.push(IfccadExternalSource {
+        id: IfccadExternalSourceId(1),
+        name: "missing.shx".into(),
+        location: IfccadExternalSourceLocation::UriReference {
+            uri: "file:///C:/project/missing.shx".into(),
         },
+        cad_path_spelling: Some(r"C:\project\missing.shx".into()),
+        source: IfccadExternalSourceContent::Shx {},
+    });
+    drawing.id_counters.next_line_pattern_id = 2;
+    drawing.line_patterns.push(IfccadLinePattern {
+        id: IfccadLinePatternId(1),
+        name: "Path consumer".into(),
+        description: None,
+        pattern: vec![ifccad::line_pattern::LinePatternElement {
+            length: 1.,
+            marker: Some(IfccadLinePatternMarker::Symbol {
+                symbol_source_id: IfccadExternalSourceId(1),
+                shape_number: 42,
+                transform: Default::default(),
+            }),
+        }],
     });
     let converted = Ifcx.import_ifccad(&drawing).unwrap();
     let style = converted
@@ -278,14 +309,27 @@ fn original_shx_path_is_retained_in_both_directions() {
     assert_eq!(style.font_file, r"C:\project\missing.shx");
     let restored = Ifcx.export_ifccad(&converted.document).unwrap();
     assert_eq!(
-        restored.drawing.symbol_sources[0].source,
-        drawing.symbol_sources[0].source
+        restored
+            .drawing
+            .external_sources
+            .iter()
+            .find(|s| matches!(s.source, IfccadExternalSourceContent::Shx {}))
+            .unwrap()
+            .location,
+        drawing.external_sources[0].location
     );
     for format in ["dwg", "ascii", "binary"] {
         let reopened = physical(&converted.document, format);
         let restored = Ifcx.export_ifccad(&reopened).unwrap();
         assert_eq!(
-            restored.drawing.symbol_sources[0].source, drawing.symbol_sources[0].source,
+            restored
+                .drawing
+                .external_sources
+                .iter()
+                .find(|s| matches!(s.source, IfccadExternalSourceContent::Shx {}))
+                .unwrap()
+                .location,
+            drawing.external_sources[0].location,
             "{format}"
         );
     }

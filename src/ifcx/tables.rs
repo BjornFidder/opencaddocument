@@ -7,13 +7,13 @@ use acadrust::tables::{
 use ifccad::geometry_kernel::{CoordinateFrame3, Point3, Vector3 as KernelVector};
 use ifccad::line_pattern::{
     validate_line_pattern_transform, validate_line_pattern_values, LinePatternElement,
-    LinePatternRotation, LinePatternTransform, SymbolSource,
+    LinePatternRotation, LinePatternTransform,
 };
 use ifccad::text::TextStyleProperties;
 use ifccad::{
     IfccadLayer, IfccadLayerAppearance, IfccadLinePattern, IfccadLinePatternId,
     IfccadLinePatternMarker, IfccadModelViewState, IfccadPointDisplay, IfccadPointGlyph,
-    IfccadPointSize, IfccadSymbolSource, IfccadTextStyle, IfccadUcsDefinition, IfccadUcsSelection,
+    IfccadPointSize, IfccadTextStyle, IfccadUcsDefinition, IfccadUcsSelection,
 };
 
 use super::*;
@@ -31,21 +31,27 @@ pub(super) fn read(
         document.header.point_display_size = size;
     }
 
-    for source in &drawing.symbol_sources {
+    let symbol_ids: std::collections::BTreeSet<_> = drawing
+        .line_patterns
+        .iter()
+        .flat_map(|p| &p.pattern)
+        .filter_map(|e| match &e.marker {
+            Some(IfccadLinePatternMarker::Symbol {
+                symbol_source_id, ..
+            }) => Some(*symbol_source_id),
+            _ => None,
+        })
+        .collect();
+    for source in drawing
+        .external_sources
+        .iter()
+        .filter(|s| symbol_ids.contains(&s.id))
+    {
         let mut style = TextStyle::new("");
         style.handle = document.allocate_handle();
         style.is_shape_file = true;
-        style.font_file = source.source.effective_cad_file_name().to_owned();
+        style.font_file = file_sources::cad_path(source)?;
         let handle = style.handle;
-        if let SymbolSource::Shx {
-            file_name,
-            cad_file_name: Some(request),
-        } = &source.source
-        {
-            if file_name == request {
-                losses.retained_note(Loss { handle:None, message:format!("/cad/d{}/symbolSource/{}/cadFileName: redundant authored presence is not represented in CAD; request retained", drawing.drawing_id, source.id.0) });
-            }
-        }
         document.text_styles.add_allow_duplicate(style);
         names.symbols.insert(source.id, handle);
     }
@@ -59,7 +65,7 @@ pub(super) fn read(
             .cloned()
             .unwrap_or_else(|| TextStyle::new(style.name.clone()));
         font::font_to_cad_style(
-            &properties.font,
+            &file_sources::materialize_font(drawing, &properties.font)?,
             &mut converted,
             &format!("/cad/d{}/textStyle/{}/font", drawing.drawing_id, style.id.0),
             losses,
@@ -226,18 +232,13 @@ pub(super) fn write(writer: &mut Writer) -> Result<(), Error> {
         .iter()
         .filter(|style| style.is_shape_file && !style.xref_dependent)
     {
-        let file_name = ifccad::line_pattern::shx_file_name_from_cad_request(&style.font_file)
-            .map_err(|error| format!("invalid SHX STYLE {:?}: {error}", style.handle))?;
-        let source = SymbolSource::Shx {
-            file_name: file_name.to_owned(),
-            cad_file_name: (file_name != style.font_file).then(|| style.font_file.clone()),
-        };
-        let id = writer.drawing.id_counters.allocate_symbol_source_id()?;
+        let id = file_sources::register(
+            writer,
+            file_sources::Key::new(style.handle, file_sources::Role::Symbol),
+            &style.font_file,
+            ifccad::IfccadExternalSourceContent::Shx {},
+        )?;
         writer.symbols.insert(style.handle, id);
-        writer
-            .drawing
-            .symbol_sources
-            .push(IfccadSymbolSource { id, source });
     }
 
     for style in document.text_styles.iter() {
@@ -249,6 +250,7 @@ pub(super) fn write(writer: &mut Writer) -> Result<(), Error> {
             &format!("STYLE {:?}/font", style.handle),
             &mut writer.losses,
         )?;
+        let font = file_sources::bind_font(writer, style.handle, font)?;
         ifccad::text::validate_font_request(&font)
             .map_err(|error| format!("STYLE {:?}/font: {error}", style.handle))?;
         let mut properties = TextStyleProperties::new(font);

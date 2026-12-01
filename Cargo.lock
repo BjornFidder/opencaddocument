@@ -450,7 +450,7 @@ dependencies = [
 [[package]]
 name = "ifccad"
 version = "2026.48.0"
-source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=207a5ad6f24f73e1e53d994d4c3ac52d1e616ab7#207a5ad6f24f73e1e53d994d4c3ac52d1e616ab7"
+source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=6a2f36e0ee886cf9c13ec99797cdcaed81d9e7e6#6a2f36e0ee886cf9c13ec99797cdcaed81d9e7e6"
 dependencies = [
  "base64",
  "fpmath",

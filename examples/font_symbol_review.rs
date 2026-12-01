@@ -6,8 +6,24 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::Cursor, path::Path};
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
-fn font(font: &FontRequest) -> Value {
+fn file_request(drawing: &IfccadDocument, id: Option<IfccadExternalSourceId>) -> Value {
+    id.map_or(Value::Null, |id| {
+        match drawing
+            .external_sources
+            .iter()
+            .find(|source| source.id == id)
+        {
+            Some(source) => match opencaddocument::external_source_cad_path(source) {
+                Ok(path) => json!(path),
+                Err(error) => json!({"unsupported":error.to_string()}),
+            },
+            None => json!({"missingSource":id.0}),
+        }
+    })
+}
+fn font(drawing: &IfccadDocument, font: &FontRequest) -> Value {
     json!({"family":font.family,"cadFontName":font.cad_font_name,"bigFontName":font.big_font_name,
+        "primaryFile":file_request(drawing,font.primary_source),"bigFontFile":file_request(drawing,font.big_font_source),
         "bold":font.bold,"italic":font.italic,"charset":font.charset,"pitch":font.pitch})
 }
 fn sort(rows: &mut [Value]) {
@@ -17,10 +33,10 @@ fn projection(drawing: &IfccadDocument) -> Value {
     let mut styles = drawing
         .text_styles
         .iter()
-        .map(|s| json!({"name":s.name,"font":font(&s.properties.font)}))
+        .map(|s| json!({"name":s.name,"font":font(drawing, &s.properties.font)}))
         .collect::<Vec<_>>();
     sort(&mut styles);
-    let mut bindings: BTreeMap<IfccadSymbolSourceId, Vec<Value>> = BTreeMap::new();
+    let mut bindings: BTreeMap<IfccadExternalSourceId, Vec<Value>> = BTreeMap::new();
     for pattern in &drawing.line_patterns {
         for (index, element) in pattern.pattern.iter().enumerate() {
             if let Some(IfccadLinePatternMarker::Symbol {
@@ -38,12 +54,13 @@ fn projection(drawing: &IfccadDocument) -> Value {
         }
     }
     let mut sources = drawing
-        .symbol_sources
+        .external_sources
         .iter()
+        .filter(|s| matches!(s.source, IfccadExternalSourceContent::Shx {}))
         .map(|s| {
             let mut uses = bindings.remove(&s.id).unwrap_or_default();
             sort(&mut uses);
-            json!({"request":s.source.effective_cad_file_name(),"bindings":uses})
+            json!({"request":file_request(drawing,Some(s.id)),"bindings":uses})
         })
         .collect::<Vec<_>>();
     sort(&mut sources);
@@ -79,13 +96,16 @@ fn projection(drawing: &IfccadDocument) -> Value {
                     } => text.push(json!([
                         "run",
                         value,
-                        font(character_format.font.as_ref().unwrap_or(parent))
+                        font(drawing, character_format.font.as_ref().unwrap_or(parent))
                     ])),
                     MTextInline::Stack(stack) => text.push(json!([
                         "stack",
                         stack.upper,
                         stack.lower,
-                        font(stack.character_format.font.as_ref().unwrap_or(parent))
+                        font(
+                            drawing,
+                            stack.character_format.font.as_ref().unwrap_or(parent)
+                        )
                     ])),
                     _ => {}
                 }
@@ -130,7 +150,7 @@ fn main() -> Result<(), Error> {
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let (native, source_losses, source_reader) = if extension == "ifcx" {
+    let (native, source_losses, source_reader) = if extension == "ifcx" || extension == "ifccad" {
         (
             load_ifccad_bytes(&bytes, Default::default())?.into_document(),
             Vec::new(),
@@ -152,7 +172,7 @@ fn main() -> Result<(), Error> {
     std::fs::write(output.join("drawing.ifcx"), encoded.bytes())?;
     std::fs::write(output.join("drawing.ifccad.cbor"), cbor.bytes())?;
     let before = projection(&native);
-    let mut report = json!({"inputName":input.file_name().unwrap().to_string_lossy(),"profile":"0.6.0","cborRevision":6,
+    let mut report = json!({"inputName":input.file_name().unwrap().to_string_lossy(),"profile":"0.13.0","cborRevision":13,
         "sourceReader":source_reader,"sourceMappingDiagnostics":source_losses,"nativeToCadDiagnostics":losses(&converted.losses),
         "before":before,"targets":[],"scope":"Font/SHX requests and source bindings; ordinary geometry and rendering not certified by this projection"});
     let mut equal = true;

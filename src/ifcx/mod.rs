@@ -25,9 +25,9 @@ use ifccad::text::{
 use ifccad::{
     encode_ifccad_document, load_ifccad_bytes, IfccadBlockDefinition, IfccadBlockTransform,
     IfccadColor, IfccadDocument, IfccadEntity, IfccadEntityAppearance, IfccadEntityKind,
-    IfccadFilledQuadrilateral, IfccadHeader, IfccadLinePatternGeneration, IfccadLinePatternId,
-    IfccadMode, IfccadNativeEntity, IfccadPaperLayout, IfccadPlacement, IfccadPlanarPolylineWidths,
-    IfccadPlotStyleMode, IfccadSymbolSourceId, IfccadText, IfccadTextStyleId, IfccadUcsId,
+    IfccadExternalSourceId, IfccadFilledQuadrilateral, IfccadHeader, IfccadLinePatternGeneration,
+    IfccadLinePatternId, IfccadMode, IfccadNativeEntity, IfccadPaperLayout, IfccadPlacement,
+    IfccadPlanarPolylineWidths, IfccadPlotStyleMode, IfccadText, IfccadTextStyleId, IfccadUcsId,
     IfccadUcsSelection,
 };
 
@@ -46,6 +46,9 @@ mod dimension;
 mod dimension_graphics;
 mod dimension_kinds;
 mod external_sources;
+mod file_fonts;
+mod file_sources;
+pub use file_sources::cad_path as external_source_cad_path;
 mod xref;
 pub use external_sources::{
     dwg_external_source_content, dwg_xref_fingerprint_guid, dxf_external_source_content,
@@ -102,7 +105,7 @@ const TEMPLATE: &str = r#"{
           "nextLayerId": 1,
           "nextLayoutId": 2,
           "nextLinePatternId": 1,
-          "nextSymbolSourceId": 1,
+          "nextExternalSourceId": 1,
           "profileVersion": "0.13.0",
           "nextUcsId": 1,
           "nextModelWindowId": 1
@@ -220,7 +223,7 @@ impl Ifcx {
     /// Check existing CAD layouts carrying IFCCAD plot-source metadata.
     pub fn validate_cad_plot_style_sources<'a>(
         &self,
-        layouts: impl IntoIterator<Item = (&'a str, &'a ifccad::IfccadPlotStyleSource)>,
+        layouts: impl IntoIterator<Item = (&'a str, &'a ifccad::IfccadExternalSource)>,
     ) -> Result<(), Error> {
         plot_styles::validate_cad_sources(layouts)
     }
@@ -236,11 +239,10 @@ impl Ifcx {
     ///
     /// Returns an error if IFCCAD validation or CAD document construction fails.
     pub fn import_ifccad(&self, drawing: &IfccadDocument) -> Result<IfccadImportOutcome, Error> {
-        if let Some(source) = drawing
-            .external_sources
-            .iter()
-            .find(|source| source.source.format() != ifccad::IfccadExternalSourceFormat::Dwg)
-        {
+        if let Some(source) = drawing.external_sources.iter().find(|source| {
+            source.source.base_point().is_some()
+                && source.source.format() != ifccad::IfccadExternalSourceFormat::Dwg
+        }) {
             return Err(format!(
                 "XREF {}: convert the external source to DWG before CAD export",
                 source.name
@@ -278,6 +280,13 @@ impl Ifcx {
         mline_pilot::check_preservation_scope(drawing)?;
         let mut losses = Losses::default();
         font::preflight_font_requests(drawing, &mut losses)?;
+        #[cfg(feature = "mline-pilot")]
+        let retains_file_metadata = context.is_some();
+        #[cfg(not(feature = "mline-pilot"))]
+        let retains_file_metadata = false;
+        if !retains_file_metadata {
+            file_sources::diagnose_cad_metadata_loss(drawing, &mut losses)?;
+        }
         let mut document = Document::new();
         document.header.insertion_units = unit_code(&drawing.length_unit);
         document.header.plotstyle_mode =
@@ -307,7 +316,10 @@ impl Ifcx {
             info.author = drawing.header.author.clone();
         }
 
-        let mut names = Names::default();
+        let mut names = Names {
+            file_sources: drawing.external_sources.clone(),
+            ..Default::default()
+        };
         xref::sources_in(drawing, &mut document, &mut names, &mut losses)?;
         #[cfg(feature = "mline-pilot")]
         if let Some(context) = context.as_deref_mut() {
@@ -450,6 +462,10 @@ impl Ifcx {
         leader::link_import(drawing, &mut document, &handles)?;
         annotation_leader::import(drawing, &mut document, &names, &handles, &mut losses)?;
         #[cfg(feature = "mline-pilot")]
+        if let Some(context) = context.as_deref_mut() {
+            context.remember_file_sources(drawing, &document, &names, &handles)?;
+        }
+        #[cfg(feature = "mline-pilot")]
         mline_pilot::restore(
             drawing,
             &mut document,
@@ -555,6 +571,19 @@ impl Ifcx {
             _ => return Err(annotation::invalid("invalid ATTMODE")),
         };
         let mut writer = Writer {
+            file_sources: {
+                #[cfg(feature = "mline-pilot")]
+                {
+                    context
+                        .as_deref()
+                        .map(|c| c.file_source_state().clone())
+                        .unwrap_or_default()
+                }
+                #[cfg(not(feature = "mline-pilot"))]
+                {
+                    Default::default()
+                }
+            },
             external_sources: HashMap::new(),
             #[cfg(feature = "mline-pilot")]
             roundtrip: context.as_deref(),
@@ -705,6 +734,7 @@ fn link_hatches(
 /// Names of what IFCX refers to by id.
 #[derive(Default)]
 struct Names {
+    file_sources: Vec<ifccad::IfccadExternalSource>,
     external_sources: HashMap<
         (
             ifccad::IfccadExternalSourceId,
@@ -732,7 +762,7 @@ struct Names {
     line_patterns: HashMap<IfccadLinePatternId, String>,
     styles: HashMap<IfccadTextStyleId, String>,
     style_handles: HashMap<IfccadTextStyleId, Handle>,
-    symbols: HashMap<IfccadSymbolSourceId, Handle>,
+    symbols: HashMap<IfccadExternalSourceId, Handle>,
     blocks: HashMap<u64, String>,
 }
 
@@ -841,6 +871,7 @@ fn add_in(
 }
 
 struct Writer<'a> {
+    file_sources: file_sources::State,
     external_sources: HashMap<Handle, ifccad::IfccadExternalSourceId>,
     #[cfg(feature = "mline-pilot")]
     roundtrip: Option<&'a IfccadRoundtripContext>,
@@ -860,7 +891,7 @@ struct Writer<'a> {
     styles: HashMap<String, IfccadTextStyleId>,
     style_handles: HashMap<Handle, IfccadTextStyleId>,
     /// Symbol sources by the handle of their shape-file style.
-    symbols: HashMap<Handle, IfccadSymbolSourceId>,
+    symbols: HashMap<Handle, IfccadExternalSourceId>,
     /// Block ids by lower-case name; `None` for blocks IFCX cannot hold.
     blocks: HashMap<String, Option<u64>>,
     #[cfg(feature = "mline-pilot")]
@@ -985,6 +1016,7 @@ impl Writer<'_> {
             };
         }
         annotation_dimension::export_entity(self, entity, &mut kind)?;
+        file_sources::bind_entity_fonts(self, entity.common().handle, &mut kind)?;
         let common = entity.common();
         let layer_id = match self.layers.get(&common.layer.to_ascii_lowercase()) {
             Some(id) => *id,

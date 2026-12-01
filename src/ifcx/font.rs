@@ -12,15 +12,20 @@ pub(super) fn preflight_font_requests(
     losses: &mut Losses,
 ) -> Result<(), Error> {
     use ifccad::text::MTextInline;
-    use ifccad::{IfccadDimensionGraphics, IfccadDimensionGraphicsKind, IfccadMText};
-    fn mtext(text: &IfccadMText, path: &str, losses: &mut Losses) -> Result<(), Error> {
+    fn mtext(
+        drawing: &IfccadDocument,
+        character: &ifccad::text::CharacterFormat<IfccadColor>,
+        content: &[ifccad::text::MTextParagraph<IfccadColor>],
+        path: &str,
+        losses: &mut Losses,
+    ) -> Result<(), Error> {
         let mut authored = Vec::new();
         let mut emitted = Vec::new();
-        let global = text.character_format.font.as_ref();
+        let global = character.font.as_ref();
         if let Some(font) = global {
             authored.push((font, format!("{path}/characterFormat/font")));
         }
-        for (p, paragraph) in text.content.iter().enumerate() {
+        for (p, paragraph) in content.iter().enumerate() {
             let parent = paragraph.character_format.font.as_ref().or(global);
             if let Some(font) = paragraph.character_format.font.as_ref() {
                 authored.push((font, format!("{path}/content/{p}/characterFormat/font")));
@@ -46,12 +51,26 @@ pub(super) fn preflight_font_requests(
         }
         for (font, location) in authored {
             let active = emitted.iter().any(|other| std::ptr::eq(*other, font));
-            let (field, selected) = if let Some(family) = &font.family {
+            let projected = file_sources::materialize_font(drawing, font)?;
+            let (field, selected) = if projected.primary_source.is_some() {
+                (
+                    "primarySource",
+                    projected
+                        .cad_font_name
+                        .as_ref()
+                        .ok_or("missing materialized font path")?,
+                )
+            } else if let Some(family) = &font.family {
                 ("family", family)
             } else if let Some(name) = &font.cad_font_name {
                 ("cadFontName", name)
             } else {
                 continue;
+            };
+            let selected = if projected.primary_source.is_some() {
+                selected.replace('\\', "/")
+            } else {
+                selected.clone()
             };
             if active && selected.contains(['|', ';', '\\', '{', '}']) {
                 return Err(format!("{location}/{field}: unsupported MText font request cannot be written without changing its name").into());
@@ -61,25 +80,20 @@ pub(super) fn preflight_font_requests(
                     "{location}: authored dormant font override has no emitted MText scope"
                 ));
             }
-            if font.family.is_some() && font.cad_font_name.is_some() {
+            if font.primary_source.is_some() && font.family.is_some() {
+                losses.note(format!("{location}/family: additional family selector has no MText grammar field; bound file retained"));
+            } else if font.family.is_some() && font.cad_font_name.is_some() {
                 losses.note(format!("{location}/cadFontName: additional selector has no MText grammar field; family retained"));
             }
-            if font.big_font_name.is_some() {
+            if font.big_font_name.is_some() || font.big_font_source.is_some() {
+                let field = if font.big_font_source.is_some() {
+                    "bigFontSource"
+                } else {
+                    "bigFontName"
+                };
                 losses.note(format!(
-                    "{location}/bigFontName: selector has no MText grammar field"
+                    "{location}/{field}: selector has no MText grammar field"
                 ));
-            }
-        }
-        Ok(())
-    }
-    fn graphics(
-        picture: &IfccadDimensionGraphics,
-        path: &str,
-        losses: &mut Losses,
-    ) -> Result<(), Error> {
-        for (index, part) in picture.parts.iter().enumerate() {
-            if let IfccadDimensionGraphicsKind::MText(text) = &part.kind {
-                mtext(text, &format!("{path}/parts/{index}/mText"), losses)?;
             }
         }
         Ok(())
@@ -88,42 +102,46 @@ pub(super) fn preflight_font_requests(
         .model
         .entities
         .iter()
-        .chain(
-            drawing
-                .paper_layouts
-                .iter()
-                .flat_map(|layout| &layout.entities),
-        )
-        .chain(drawing.blocks.iter().flat_map(|block| &block.entities))
+        .chain(drawing.paper_layouts.iter().flat_map(|p| &p.entities))
+        .chain(drawing.blocks.iter().flat_map(|b| &b.entities))
     {
-        let IfccadEntity::Native(entity) = entity else {
+        let Some(entity) = entity.as_native() else {
             continue;
         };
-        let path = format!("/cad/d{}/e{}", drawing.drawing_id, entity.id);
-        match &entity.kind {
-            IfccadEntityKind::MText(text) => mtext(text, &format!("{path}/ifccad::mText"), losses)?,
-            IfccadEntityKind::Dimension(dimension) => {
-                if let Some(picture) = &dimension.graphics {
-                    graphics(picture, &format!("{path}/graphics"), losses)?;
-                }
-                if let Some(annotation) = &dimension.annotation {
-                    for (index, context) in annotation.contexts.iter().enumerate() {
-                        if let Some(picture) = context
-                            .presentation
-                            .as_ref()
-                            .and_then(|p| p.graphics.as_ref())
-                        {
-                            graphics(
-                                picture,
-                                &format!("{path}/annotation/contexts/{index}/graphics"),
-                                losses,
-                            )?;
-                        }
-                    }
-                }
-            }
-            _ => {}
+        if !file_fonts::may_have_fonts(&entity.kind) {
+            continue;
         }
+        let mut kind = entity.kind.clone();
+        file_fonts::texts(&mut kind, |text, slot| {
+            mtext(
+                drawing,
+                &text.character_format,
+                &text.content,
+                &format!("/cad/d{}/e{}/{slot}", drawing.drawing_id, entity.id),
+                losses,
+            )
+        })?;
+        file_fonts::graphic_fonts(&mut kind, |font, _| {
+            for id in [font.primary_source, font.big_font_source]
+                .into_iter()
+                .flatten()
+            {
+                file_sources::cad_path(file_sources::source(drawing, id)?)?;
+            }
+            Ok(())
+        })?;
+    }
+    for style in &drawing.multi_leader_styles {
+        mtext(
+            drawing,
+            &style.default_m_text.character_format,
+            &style.default_m_text.content,
+            &format!(
+                "/cad/d{}/multiLeaderStyle/{}/defaultMText",
+                drawing.drawing_id, style.id.0
+            ),
+            losses,
+        )?;
     }
     Ok(())
 }

@@ -35,7 +35,7 @@ fn native_source_with_its_own_external_sources_preserves_context() {
     .unwrap()
     .into_document();
     let content = opencaddocument::ifccad_external_source_content(&source).unwrap();
-    assert_eq!(content.base_point(), [0.; 3]);
+    assert_eq!(content.base_point(), Some([0.; 3]));
     let (imported, mut context) = Ifcx.import_ifccad_preserving(&source).unwrap();
     let saved = Ifcx
         .export_ifccad_preserving(&imported.document, &mut context)

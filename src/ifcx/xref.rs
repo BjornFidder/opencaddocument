@@ -109,6 +109,9 @@ pub(super) fn sources_in(
     losses: &mut Losses,
 ) -> Result<(), Error> {
     for source in &drawing.external_sources {
+        if source.source.base_point().is_none() {
+            continue;
+        }
         if document.block_records.get(&source.name).is_some()
             || drawing
                 .blocks
@@ -121,7 +124,7 @@ pub(super) fn sources_in(
             ));
             continue;
         }
-        let path = match external_sources::external_source_location_to_cad_path(&source.location) {
+        let path = match super::file_sources::cad_path(source) {
             Ok(path) => path,
             Err(error) => {
                 // Keep an unresolved editing representation. CAD file export
@@ -177,7 +180,7 @@ pub(super) fn sources_in(
             record.flags.is_xref = true;
             record.flags.is_xref_overlay = reference_type == IfccadXrefReferenceType::Overlay;
             record.xref_path = path.clone();
-            record.base_point = vector(source.source.base_point());
+            record.base_point = vector(source.source.base_point().expect("drawing source checked"));
             record.units = source.source.insertion_unit().map(unit_code).unwrap_or(0);
             let mut block = Block::new(record.name.clone(), record.base_point);
             block.common.handle = record.block_entity_handle;
@@ -288,6 +291,7 @@ impl Writer<'_> {
                 id: self.drawing.id_counters.allocate_external_source_id()?,
                 name: record.name.clone(),
                 location,
+                cad_path_spelling: Some(record.xref_path.clone()),
                 source: if record.xref_path.to_ascii_lowercase().ends_with(".dxf") {
                     IfccadExternalSourceContent::Dxf {
                         base_point: array(record.base_point),

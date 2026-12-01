@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 /// CAD handles inside it refer to that session and are rebuilt on reopen.
 #[derive(Clone, Debug)]
 pub struct IfccadRoundtripContext {
+    file_sources: crate::ifcx::file_sources::State,
     external_source_definition_names: HashMap<Handle, String>,
     external_source_history: HashMap<(Handle, String), ifccad::IfccadExternalSource>,
     external_sources: HashMap<Handle, ifccad::IfccadExternalSource>,
@@ -152,6 +153,7 @@ fn exported_pattern(writer: &Writer<'_>, handle: Handle) -> Option<IfccadLinePat
 impl IfccadRoundtripContext {
     pub(in crate::ifcx) fn new(drawing: &IfccadDocument) -> Self {
         Self {
+            file_sources: crate::ifcx::file_sources::State::new(drawing),
             external_source_definition_names: HashMap::new(),
             external_source_history: HashMap::new(),
             external_sources: HashMap::new(),
@@ -198,6 +200,7 @@ impl IfccadRoundtripContext {
             return Ok(None);
         };
         source.location = crate::external_source_location_from_cad_path(path)?;
+        source.cad_path_spelling = Some(path.to_owned());
         Ok(Some(source))
     }
 
@@ -227,6 +230,7 @@ impl IfccadRoundtripContext {
             id,
             name,
             location: crate::external_source_location_from_cad_path(&cad_path)?,
+            cad_path_spelling: Some(cad_path.clone()),
             source: content,
         };
         source.validate()?;
@@ -259,6 +263,38 @@ impl IfccadRoundtripContext {
                 }
             }
         }
+    }
+
+    pub(in crate::ifcx) fn file_source_state(&self) -> &crate::ifcx::file_sources::State {
+        &self.file_sources
+    }
+
+    /// Bind selected CTB/STB metadata to one imported CAD layout.
+    ///
+    /// The descriptor's ID is not an allocation request. This context retains a
+    /// known consumer identity where possible and allocates from its own shared
+    /// source watermark otherwise. Replacing one use of a shared source forks
+    /// that binding, leaving the other layouts and unused descriptors intact.
+    /// File resolution and changing the CAD layout's requested path remain the
+    /// caller's responsibilities. No file is opened or hashed here.
+    pub fn bind_plot_style_source(
+        &mut self,
+        layout: Handle,
+        source: &ifccad::IfccadExternalSource,
+    ) -> Result<ifccad::IfccadExternalSourceId, Error> {
+        self.file_sources
+            .select_plot_source(layout, source, &mut self.counters)
+    }
+
+    pub(in crate::ifcx) fn remember_file_sources(
+        &mut self,
+        drawing: &IfccadDocument,
+        document: &Document,
+        names: &Names,
+        handles: &HashMap<u64, Handle>,
+    ) -> Result<(), Error> {
+        self.file_sources
+            .remember(drawing, names, document, handles)
     }
 
     /// IFCCAD identities and diagnostic reasons for live roots without CAD geometry.
@@ -390,6 +426,9 @@ impl IfccadRoundtripContext {
             ));
         }
         drawing.id_counters = self.counters;
+        drawing
+            .external_sources
+            .extend(self.file_sources.sources.values().cloned());
         drawing.model.id = self.model_id;
         if !document
             .line_types
@@ -402,6 +441,7 @@ impl IfccadRoundtripContext {
     }
 
     pub(in crate::ifcx) fn remember_export(&mut self, saved: SavedIdentities) {
+        self.file_sources = saved.file_sources;
         self.counters = saved.counters;
         self.external_sources.extend(saved.external_sources);
         self.external_source_history
@@ -493,6 +533,7 @@ impl IfccadRoundtripContext {
 }
 
 pub(in crate::ifcx) struct SavedIdentities {
+    file_sources: crate::ifcx::file_sources::State,
     external_source_history: HashMap<(Handle, String), ifccad::IfccadExternalSource>,
     external_sources: HashMap<Handle, ifccad::IfccadExternalSource>,
     counters: IfccadIdCounters,
@@ -542,6 +583,7 @@ impl SavedIdentities {
             })
             .collect();
         Self {
+            file_sources: writer.file_sources.clone(),
             external_source_history: writer
                 .external_sources
                 .iter()

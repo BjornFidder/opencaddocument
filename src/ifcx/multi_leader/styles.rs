@@ -62,6 +62,7 @@ pub(in crate::ifcx) fn export(writer: &mut Writer) -> Result<(), Error> {
             .ok_or_else(|| {
                 annotation::invalid("MLeader style default text contains unsupported formatting")
             })?;
+        file_sources::bind_default_fonts(writer, source.handle, &mut style.default_m_text)?;
         style.text_always_left = source.text_always_left;
         style.block_scale_enabled = source.enable_block_scale;
         style.block_rotation_enabled = source.enable_block_rotation;
@@ -149,10 +150,22 @@ pub(in crate::ifcx) fn import(
         style.block_content_scale_y = common.block_scale.y;
         style.block_content_scale_z = common.block_scale.z;
         style.scale_factor = common.scale_factor;
+        let mut default_text = source.default_m_text.clone();
+        file_fonts::formats(
+            &mut default_text.character_format,
+            &mut default_text.content,
+            |font, _| {
+                *font = file_sources::materialize_font(drawing, font)?;
+                if font.primary_source.is_some() {
+                    font.cad_font_name = font.cad_font_name.take().map(|p| p.replace('\\', "/"));
+                }
+                Ok(())
+            },
+        )?;
         style.default_text = text::emit_mtext(
-            &source.default_m_text.character_format,
-            &source.default_m_text.paragraph_format,
-            &source.default_m_text.content,
+            &default_text.character_format,
+            &default_text.paragraph_format,
+            &default_text.content,
         );
         style.text_always_left = source.text_always_left;
         style.enable_block_scale = source.block_scale_enabled;
