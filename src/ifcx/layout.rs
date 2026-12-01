@@ -79,10 +79,14 @@ pub(super) fn write(writer: &mut Writer) -> Result<(), Error> {
         let mut entities = Vec::new();
         let members = document.entities_in_block(&record.name);
         #[cfg(feature = "mline-pilot")]
-        let members = mline_pilot::ordered_entities(document, record.handle, members.collect());
+        let members =
+            selection_preservation::ordered_entities(document, record.handle, members.collect());
         #[cfg(feature = "mline-pilot")]
-        let mut opaque =
-            mline_pilot::capture_group(writer, &members, mline_pilot::Owner::Paper(layout.handle))?;
+        let mut opaque = selection_preservation::capture_group(
+            writer,
+            &members,
+            selection_preservation::Owner::Paper(layout.handle),
+        )?;
         for entity in members {
             if let EntityType::Viewport(viewport) = entity {
                 if Some(viewport.common.handle) == overall {

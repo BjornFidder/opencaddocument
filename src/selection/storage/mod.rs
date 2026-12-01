@@ -61,6 +61,10 @@ fn error(kind: SelectionStorageErrorKind, message: impl Into<String>) -> Selecti
 
 /// Write one selection using the earliest storage version that can represent its owners.
 pub fn encode(selection: &DocumentSelection) -> Result<Vec<u8>> {
+    encode_versioned(selection).map(|(_, bytes)| bytes)
+}
+
+pub(crate) fn encode_versioned(selection: &DocumentSelection) -> Result<(u16, Vec<u8>)> {
     let mut version = selection
         .requirements()
         .iter()
@@ -78,13 +82,17 @@ pub fn encode(selection: &DocumentSelection) -> Result<Vec<u8>> {
         version = frame::Version::V4;
     }
     validate::selection(selection, version)?;
-    wire::write(selection, version)
+    Ok((version as u16, wire::write(selection, version)?))
 }
 
 /// Read one versioned selection into owned model values.
 pub fn decode(bytes: &[u8]) -> Result<DocumentSelection> {
+    decode_versioned(bytes).map(|(_, selection)| selection)
+}
+
+pub(crate) fn decode_versioned(bytes: &[u8]) -> Result<(u16, DocumentSelection)> {
     let (version, body) = frame::body(bytes)?;
     let selection = wire::read(body, version)?;
     validate::selection(&selection, version)?;
-    Ok(selection)
+    Ok((version as u16, selection))
 }

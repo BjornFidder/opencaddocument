@@ -33,6 +33,10 @@ name = "xref_review"
 required-features = ["ifcx", "mline-pilot"]
 
 [[example]]
+name = "preservation_geometry_gallery"
+required-features = ["serde", "mline-pilot"]
+
+[[example]]
 name = "annotation_gallery"
 required-features = ["ifcx"]
 

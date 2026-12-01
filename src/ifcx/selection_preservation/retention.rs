@@ -22,7 +22,7 @@ pub struct IfccadRoundtripContext {
     header_id: String,
     drawing_id: u64,
     counters: IfccadIdCounters,
-    blocked: Vec<BlockedMline>,
+    blocked: Vec<BlockedRoot>,
     packages: BTreeMap<IfccadPreservationRecordId, IfccadPreservationRecord>,
     entities: HashMap<Handle, u64>,
     layers: HashMap<Handle, u64>,
@@ -34,7 +34,7 @@ pub struct IfccadRoundtripContext {
 }
 
 #[derive(Clone, Debug)]
-struct BlockedMline {
+struct BlockedRoot {
     opaque: IfccadOpaqueEntity,
     record: IfccadPreservationRecord,
     source: IfccadPreservationSource,
@@ -116,13 +116,13 @@ impl RetainedResources {
                 .find(|entry| entry.handle == handle)
                 .and_then(|layer| writer.layers.get(&layer.name.to_ascii_lowercase()))
                 .copied()
-                .ok_or_else(|| error("retained MLINE layer is unavailable for export"))?;
+                .ok_or_else(|| error("retained root layer is unavailable for export"))?;
             opaque.layer_id = Some(id);
         }
         if let (Some(handle), Some(appearance)) = (self.appearance_pattern, &mut opaque.appearance)
         {
             let id = exported_pattern(writer, handle).ok_or_else(|| {
-                error("retained MLINE appearance pattern is unavailable for export")
+                error("retained root appearance pattern is unavailable for export")
             })?;
             appearance.appearance.line_pattern = IfccadMode::Explicit(id);
         }
@@ -292,7 +292,7 @@ impl IfccadRoundtripContext {
         self.packages
             .entry(backing.id)
             .or_insert_with(|| backing.clone());
-        self.blocked.push(BlockedMline {
+        self.blocked.push(BlockedRoot {
             opaque: opaque.clone(),
             record: record.clone(),
             source: source.clone(),
@@ -308,7 +308,7 @@ impl IfccadRoundtripContext {
             .extend(handles.iter().map(|(&id, &handle)| (handle, id)));
     }
 
-    pub(super) fn remember_mline(&mut self, handle: Handle, record: &IfccadPreservationRecord) {
+    pub(super) fn remember_preserved(&mut self, handle: Handle, record: &IfccadPreservationRecord) {
         self.roots
             .insert(handle, (record.id, record.bindings.clone()));
     }
@@ -372,7 +372,7 @@ impl IfccadRoundtripContext {
             }));
     }
 
-    pub(in crate::ifcx) fn mline_identity(
+    pub(in crate::ifcx) fn preserved_identity(
         &self,
         handle: Handle,
     ) -> Option<(IfccadPreservationRecordId, Vec<IfccadPreservationBinding>)> {
@@ -423,7 +423,7 @@ impl IfccadRoundtripContext {
                 Owner::Model => &mut writer.drawing.model.entities,
                 Owner::Paper(layout) => {
                     let id = writer.layout_ids.get(&layout).ok_or_else(|| {
-                        error("retained MLINE paper layout is unavailable for export")
+                        error("retained root paper layout is unavailable for export")
                     })?;
                     &mut writer
                         .drawing
@@ -431,7 +431,7 @@ impl IfccadRoundtripContext {
                         .iter_mut()
                         .find(|paper| paper.id == *id)
                         .ok_or_else(|| {
-                            error("retained MLINE paper layout is unavailable for export")
+                            error("retained root paper layout is unavailable for export")
                         })?
                         .entities
                 }
@@ -444,13 +444,13 @@ impl IfccadRoundtripContext {
                         .block_ids
                         .get(&handle)
                         .filter(|_| valid)
-                        .ok_or_else(|| error("retained MLINE block is unavailable for export"))?;
+                        .ok_or_else(|| error("retained root block is unavailable for export"))?;
                     &mut writer
                         .drawing
                         .blocks
                         .iter_mut()
                         .find(|block| block.id == *id)
-                        .ok_or_else(|| error("retained MLINE block is unavailable for export"))?
+                        .ok_or_else(|| error("retained root block is unavailable for export"))?
                         .entities
                 }
             };
