@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=7479b7a1496614ee362a5c45789eb026c93ad2b6#c978b989a9f218e281cf923ce1d2668ee4640bd7"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=7479b7a1496614ee362a5c45789eb026c93ad2b6#7479b7a1496614ee362a5c45789eb026c93ad2b6"
 dependencies = [
  "anyhow",
  "bitflags",
@@ -450,7 +450,7 @@ dependencies = [
 [[package]]
 name = "ifccad"
 version = "2026.48.0"
-source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=5bde1a387aceefac73500b957fc0bad688ec5668#5bde1a387aceefac73500b957fc0bad688ec5668"
+source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=6a2f36e0ee886cf9c13ec99797cdcaed81d9e7e6#6a2f36e0ee886cf9c13ec99797cdcaed81d9e7e6"
 dependencies = [
  "base64",
  "fpmath",
