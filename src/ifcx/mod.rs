@@ -156,9 +156,9 @@ const UNITS: [&str; 25] = [
 pub struct Ifcx;
 
 #[cfg(feature = "mline-pilot")]
-mod mline_pilot;
+mod selection_preservation;
 #[cfg(feature = "mline-pilot")]
-pub use mline_pilot::IfccadRoundtripContext;
+pub use selection_preservation::IfccadRoundtripContext;
 
 /// The result of importing a logical IFCCAD drawing into the shared CAD model.
 #[derive(Debug)]
@@ -277,7 +277,7 @@ impl Ifcx {
     ) -> Result<IfccadImportOutcome, Error> {
         ifccad::validate_ifccad_document(drawing)?;
         #[cfg(feature = "mline-pilot")]
-        mline_pilot::check_preservation_scope(drawing)?;
+        selection_preservation::check_preservation_scope(drawing)?;
         let mut losses = Losses::default();
         font::preflight_font_requests(drawing, &mut losses)?;
         #[cfg(feature = "mline-pilot")]
@@ -466,7 +466,7 @@ impl Ifcx {
             context.remember_file_sources(drawing, &document, &names, &handles)?;
         }
         #[cfg(feature = "mline-pilot")]
-        mline_pilot::restore(
+        selection_preservation::restore(
             drawing,
             &mut document,
             &names,
@@ -623,10 +623,13 @@ impl Ifcx {
         table_style::export_styles(&mut writer)?;
 
         #[cfg(feature = "mline-pilot")]
-        let model_entities = mline_pilot::model_entities(document);
+        let model_entities = selection_preservation::model_entities(document);
         #[cfg(feature = "mline-pilot")]
-        let mut opaque =
-            mline_pilot::capture_group(&mut writer, &model_entities, mline_pilot::Owner::Model)?;
+        let mut opaque = selection_preservation::capture_group(
+            &mut writer,
+            &model_entities,
+            selection_preservation::Owner::Model,
+        )?;
         #[cfg(not(feature = "mline-pilot"))]
         let model_entities = document.model_space_entities();
         for entity in model_entities {
@@ -682,7 +685,7 @@ impl Ifcx {
         #[cfg(feature = "mline-pilot")]
         let saved = context
             .as_deref()
-            .map(|_| mline_pilot::SavedIdentities::from_writer(&writer));
+            .map(|_| selection_preservation::SavedIdentities::from_writer(&writer));
         let outcome = IfccadExportOutcome {
             drawing: writer.drawing,
             losses: writer.losses.into_vec(),
@@ -941,7 +944,7 @@ impl Writer<'_> {
     }
 
     #[cfg(feature = "mline-pilot")]
-    fn mline_identity(
+    fn preserved_identity(
         &mut self,
         handle: Handle,
     ) -> Result<
@@ -953,7 +956,7 @@ impl Writer<'_> {
     > {
         if let Some(identity) = self
             .roundtrip
-            .and_then(|context| context.mline_identity(handle))
+            .and_then(|context| context.preserved_identity(handle))
         {
             return Ok(identity);
         }
@@ -1107,10 +1110,14 @@ impl Writer<'_> {
         #[cfg(feature = "mline-pilot")]
         let mut opaque = if members
             .iter()
-            .any(|entity| matches!(entity, EntityType::MLine(_)))
+            .any(|entity| selection_preservation::needs_preservation(entity))
             && crate::selection::block_definition::is_local(document, record)
         {
-            mline_pilot::capture_group(self, &members, mline_pilot::Owner::Block(record.handle))?
+            selection_preservation::capture_group(
+                self,
+                &members,
+                selection_preservation::Owner::Block(record.handle),
+            )?
         } else {
             HashMap::new()
         };
