@@ -82,10 +82,20 @@ fn plot_intent_survives_dxf_and_dwg_with_external_tables() {
             assert_eq!(native.plot_style_mode, mode, "{}", codec.name());
             let paper = &native.paper_layouts[0];
             let binding = native.plot_styles.layout_sources[&paper.id];
+            let source = native
+                .external_sources
+                .iter_mut()
+                .find(|s| s.id == binding)
+                .expect("layout table");
+            assert_eq!(source.name, table_name);
+            match &mut source.source {
+                ifccad::IfccadExternalSourceContent::Ctb { sha256 }
+                | ifccad::IfccadExternalSourceContent::Stb { sha256 } => {
+                    *sha256 = Some("0123456789abcdef".repeat(4))
+                }
+                _ => panic!("plot source kind"),
+            }
             let styles = &mut native.plot_styles;
-            let source = styles.sources.get_mut(&binding).expect("layout table");
-            assert_eq!(source.file_name, table_name);
-            source.sha256 = Some("0123456789abcdef".repeat(4));
             if !color_dependent {
                 assert_eq!(styles.entity_assignments[&paper.entities[0].id()], named);
                 assert_eq!(
@@ -144,10 +154,9 @@ fn plot_intent_survives_dxf_and_dwg_with_external_tables() {
                 native.plot_styles.layer_assignments
             );
             assert!(back
-                .plot_styles
-                .sources
-                .values()
-                .all(|source| source.sha256.is_none()));
+                .external_sources
+                .iter()
+                .all(|source| source.source.sha256().is_none()));
         }
     }
 }

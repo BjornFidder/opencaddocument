@@ -158,7 +158,27 @@ fn check_round_trip(bytes: &[u8], expected_losses: &[Loss]) {
                 .find(|s| s.id == restored_settings.text.style)
                 .unwrap();
             assert_eq!(restored_text.name, text.name);
-            assert_eq!(restored_text.properties, text.properties);
+            let mut restored_properties = restored_text.properties.clone();
+            // A filename-only SHX request gains an explicit file association.
+            // Check that association before comparing the remaining style data.
+            if text.properties.font.primary_source.is_none() {
+                if let Some(id) = restored_properties.font.primary_source.take() {
+                    let source = restored
+                        .external_sources
+                        .iter()
+                        .find(|s| s.id == id)
+                        .unwrap();
+                    assert_eq!(
+                        source.source.format(),
+                        ifccad::IfccadExternalSourceFormat::Shx
+                    );
+                    assert_eq!(
+                        opencaddocument::external_source_cad_path(source).unwrap(),
+                        text.properties.font.cad_font_name.as_deref().unwrap()
+                    );
+                }
+            }
+            assert_eq!(restored_properties, text.properties);
             // Compare referenced style content, not freshly allocated IDs.
             restored_settings.text.style = settings.text.style;
             assert_eq!(restored_settings, settings);

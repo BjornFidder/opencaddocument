@@ -46,8 +46,13 @@ pub(super) fn export(writer: &mut Writer<'_>) -> Result<(), Error> {
                 let settings = IfccadTableDataLinkSettings {
                     name,
                     adapter: data.data_adapter.clone(),
-                    source: data.connection_string.clone(),
-                    source_selection: None,
+                    source: file_sources::table_source_out(
+                        writer,
+                        handle,
+                        &data.data_adapter,
+                        &data.connection_string,
+                        data.path_option,
+                    )?,
                     description: nonempty(&data.description),
                     tooltip: nonempty(&data.tooltip),
                     options: data.option,
@@ -217,10 +222,7 @@ pub(super) fn import(
                 data_adapter: settings.adapter.clone(),
                 description: settings.description.clone().unwrap_or_default(),
                 tooltip: settings.tooltip.clone().unwrap_or_default(),
-                connection_string: settings.source_selection.as_ref().map_or_else(
-                    || settings.source.clone(),
-                    |selection| format!("{}!{selection}", settings.source),
-                ),
+                connection_string: file_sources::table_connection(drawing, settings)?,
                 option: settings.options,
                 update_option: settings.update_options,
                 flags: settings.flags,

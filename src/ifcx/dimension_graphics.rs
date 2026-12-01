@@ -278,7 +278,7 @@ fn canonical(
 /// Resource-only conversion context: never clone the drawing's entity graph.
 fn resources(d: &IfccadDocument) -> IfccadDocument {
     IfccadDocument {
-        external_sources: Vec::new(),
+        external_sources: d.external_sources.clone(),
         table_styles: Vec::new(),
         table_data_links: Vec::new(),
         data_tables: Vec::new(),
@@ -286,7 +286,6 @@ fn resources(d: &IfccadDocument) -> IfccadDocument {
         annotation_settings: None,
         dimension_styles: d.dimension_styles.clone(),
         multi_leader_styles: d.multi_leader_styles.clone(),
-        symbol_sources: d.symbol_sources.clone(),
         plot_styles: Default::default(),
         point_display: d.point_display,
         text_styles: d.text_styles.clone(),
@@ -320,6 +319,7 @@ fn resources(d: &IfccadDocument) -> IfccadDocument {
 }
 fn context<'a>(document: &'a Document, drawing: &IfccadDocument) -> Writer<'a> {
     Writer {
+        file_sources: super::file_sources::State::new(drawing),
         external_sources: HashMap::new(),
         #[cfg(feature = "mline-pilot")]
         roundtrip: None,

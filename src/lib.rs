@@ -134,6 +134,8 @@ pub use ifcx::dwg_xref_fingerprint_guid;
 #[cfg(feature = "ifcx")]
 pub use ifcx::dxf_external_source_content;
 #[cfg(feature = "ifcx")]
+pub use ifcx::external_source_cad_path;
+#[cfg(feature = "ifcx")]
 pub use ifcx::ifccad_external_source_content;
 #[cfg(feature = "ifcx")]
 pub use ifcx::validate_cad_external_sources;
