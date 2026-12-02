@@ -15,7 +15,7 @@ serde = ["acadrust/serde", "dep:serde"]
 ifcx = ["dep:ifccad", "dep:web-time"]
 
 [dependencies]
-acadrust = { git = "https://github.com/hakanaktt/acadrust.git", rev = "c9d7b614e4c5e786b1b25245b2f7adee97b9895c" }
+acadrust = { git = "https://github.com/hakanaktt/acadrust.git", rev = "4d0964087ae1f6bd8f7cfd08e71c3a21b942dd50" }
 rmp-serde = { version = "=1.3.0", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 # ifccad only reads and writes IFCX; the mapping to `Document` lives here.
