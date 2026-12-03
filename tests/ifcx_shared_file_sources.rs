@@ -646,7 +646,7 @@ fn ambiguous_merged_font_scopes_report_identity_loss_after_editing() {
         .losses
         .iter()
         .any(|loss| loss.message.contains("ambiguous") && loss.message.contains("font")));
-    assert!(saved.drawing.external_sources.iter().any(|s| *s == first));
+    assert!(saved.drawing.external_sources.contains(&first));
     assert!(saved
         .drawing
         .external_sources
