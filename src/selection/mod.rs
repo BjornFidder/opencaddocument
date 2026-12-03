@@ -2,6 +2,8 @@
 
 pub(crate) mod block_definition;
 mod capture;
+mod entity_policy;
+mod field_coverage;
 mod layout;
 pub mod reconstruct;
 mod references;
@@ -56,6 +58,8 @@ impl CaptureRequest {
 /// Existing model types, owned independently of the source document.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SelectionPayload {
+    /// Common-only Point/Circle/Arc/Ellipse/LwPolyline/Spline/Ray/XLine model.
+    Entity(Box<crate::EntityType>),
     Line(Box<Line>),
     MLine(Box<MLine>),
     MLineStyle(Box<MLineStyle>),
@@ -125,6 +129,14 @@ pub struct CaptureEvidence {
 pub struct SelectionContext {
     pub insertion_units: i16,
     pub linetype_scale: f64,
+    pub point_display: Option<SelectionPointDisplay>,
+}
+
+/// Source drawing settings controlling the display of selected POINT roots.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectionPointDisplay {
+    pub mode: i16,
+    pub size: f64,
 }
 
 /// Immutable capture with its sole authoritative evidence report.

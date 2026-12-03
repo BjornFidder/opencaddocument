@@ -786,6 +786,7 @@ impl LineTypeData {
     }
 }
 tagged!(pub(super) Payload {
+    "entity" => Entity(data: Box<super::super::model::ModelOwned>),
     "line" => Line(data: Box<LineData>),
     "mline" => MLine(data: Box<MLineData>),
     "mline_style" => MLineStyle(data: Box<StyleData>),
@@ -796,6 +797,9 @@ impl Payload {
     pub(super) fn from_model(p: &mut Projection, value: &SelectionPayload) -> Result<Self> {
         Ok(match value {
             SelectionPayload::Line(v) => Self::Line(Box::new(LineData::from_model(p, v)?)),
+            SelectionPayload::Entity(_) => {
+                return Err(invalid("generic entities require selection storage V4"))
+            }
             SelectionPayload::MLine(v) => Self::MLine(Box::new(MLineData::from_model(p, v)?)),
             SelectionPayload::MLineStyle(v) => {
                 Self::MLineStyle(Box::new(StyleData::from_model(p, v)?))
@@ -808,6 +812,7 @@ impl Payload {
     }
     pub(super) fn into_model(self) -> Result<SelectionPayload> {
         Ok(match self {
+            Self::Entity(v) => SelectionPayload::Entity(Box::new(v.0)),
             Self::Line(v) => SelectionPayload::Line(Box::new(v.into_model()?)),
             Self::MLine(v) => SelectionPayload::MLine(Box::new(v.into_model()?)),
             Self::MLineStyle(v) => SelectionPayload::MLineStyle(Box::new(v.into_model()?)),

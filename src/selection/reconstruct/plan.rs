@@ -170,6 +170,26 @@ pub(super) fn prepare_root(
     };
     let mut style = None;
     let mut entity = match catalog.records[&root.root] {
+        SelectionPayload::Entity(v) => {
+            if matches!(v.as_ref(), EntityType::Point(_)) {
+                let target = &catalog.doc.header;
+                if !context.point_display.as_ref().is_some_and(|p| {
+                    p.mode == target.point_display_mode
+                        && p.size.is_finite()
+                        && target.point_display_size.is_finite()
+                        && p.size.to_bits() == target.point_display_size.to_bits()
+                }) {
+                    return Err(fail(
+                        K::ContextMismatch,
+                        None,
+                        None,
+                        "Point display context differs or is nonfinite",
+                    ));
+                }
+            }
+            super::super::entity_policy::prepare_leaf(v, root.transform)
+                .map_err(|message| fail(K::InvalidGeometry, None, None, message))?
+        }
         SelectionPayload::Line(v) => {
             let mut v = (**v).clone();
             if !finite(v.normal)

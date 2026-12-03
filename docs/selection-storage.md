@@ -3,7 +3,9 @@
 The `selection-storage` Cargo feature enables `selection` and exposes
 `opencaddocument::selection_storage::{encode, decode}`. A selection can be
 reopened after the source drawing has been dropped. The feature uses private
-DTOs and named MessagePack maps. Model Serde can be enabled separately.
+DTOs for legacy payloads and the existing typed model for V4 leaves, using named
+MessagePack maps. It enables the provider model Serde internally; Document Serde
+remains an independent feature.
 
 ```rust
 use opencaddocument::{
@@ -46,7 +48,7 @@ SortEnts order requires a check against the current target document.
 | Offset | Size | Value |
 | --- | ---: | --- |
 | 0 | 8 | ASCII `OCADSEL` followed by byte `00` |
-| 8 | 2 | Big-endian unsigned version, `0001`, `0002` or `0003` |
+| 8 | 2 | Big-endian unsigned version, `0001`, `0002`, `0003` or `0004` |
 | 10 | 1 | Selection kind, `01` |
 | 11 | 4 | Big-endian unsigned body length |
 | 15 | Body length | Exactly one MessagePack body |
@@ -58,7 +60,7 @@ bytes after the frame yield `TrailingData`. Invalid markers, types, tags and
 map fields yield `InvalidBody`. Inconsistent selection content yields
 `InvalidSelection`. The error exposes its category and a byte offset or JSON
 Pointer when available. The writer selects the earliest version that supports
-the owners in the selection. V1 covers ModelSpace. V2 adds `paper_space`, and
+the owners and payloads in the selection. V1 covers ModelSpace. V2 adds `paper_space`, and
 V3 adds `block_definition`. V2 and V3 support distinct owner handles in the
 same selection. The remaining wire fields are shared with V1.
 
@@ -83,7 +85,8 @@ Unsigned and signed integer types have their usual bit-width bounds. A handle
 `index32` use unsigned 32-bit integers. A count above that range cannot be
 encoded. `char32` is a Unicode scalar encoded as an unsigned 32-bit integer.
 Use string, boolean and nil markers for their respective types. Binary,
-extension and physical float markers are rejected.
+extension and physical float markers are rejected in V1–V3. V4 admits float64
+only; float32, binary and extension markers remain rejected.
 
 | Type | Fields in writer order |
 | --- | --- |
@@ -193,3 +196,42 @@ version decision. The envelope selects the reader before it interprets the
 payload. Re-encoding a valid alternative marker or map order yields the writer's
 canonical representation. Independent V1 fixtures and their source generator live under
 `tests/fixtures/selection/v1/`.
+
+## V4 common-only leaf model
+
+A selection containing an Entity payload uses V4, independently of its owners.
+Legacy-only selections still choose V1 (ModelSpace), V2 (PaperSpace) or V3
+(local definitions); their field layouts and byte fixtures are unchanged.
+
+V4 adds the required body field `model_schema: "acadrust-leaf-1"`. Its context
+adds required `point_display`, either nil or a named map with `mode: i16` and
+`size: f64`. Point requires this context; without a Point it must be nil.
+All other body/ledger fields keep the legacy definitions above.
+
+The new payload tuple is `["entity", <named EntityType>]`. The eight allowed
+variants are Point, Circle, Arc, Ellipse, LwPolyline, Spline, Ray and XLine.
+The model uses the reviewed acadrust revision
+`c978b989a9f218e281cf923ce1d2668ee4640bd7`, with externally tagged enum maps,
+named struct maps, scalar flags and float64 geometry. Common raw_record,
+graphic_data and has_ds_data are excluded; skipped/unknown input fields are
+errors with the first ignored path. Reactors, XDATA and unsupported common
+references are rejected even when they deserialize as valid model data.
+An unknown schema is UnsupportedVersion; duplicate fields and unknown variants
+are errors. The model schema changes only after reviewing this retained surface.
+
+A private measurement serializer checks the complete borrowed V4 body once,
+including legacy resources, map keys and requirements, against the same count,
+value, text and depth limits. The bounded writer separately enforces actual
+encoded bytes. The decoder preflights the complete body before model allocation;
+there is no hidden binary sub-packet with an independent budget. Signed zero
+and NaN payload bits are retained exactly; storage does not certify geometry.
+Independent Ray/Circle fixtures and their standard-library Python author live
+under `tests/fixtures/selection/v4/`.
+
+V4 enforces these shapes recursively during deserialization: every model struct
+(including vectors and struct enum variants) requires a named map. Intentional
+sequences such as vertices, control points and payload tuples remain sequences.
+An f64 field requires a float64 marker, even when an integer value could be
+represented exactly. This also applies to Point display size; integer handles,
+flags and legacy bits64 fields keep their integer representation. A shared
+Serde adapter enforces these rules without an intermediate geometry tree.

@@ -150,3 +150,182 @@ pub(super) struct Reference {
     pub name: Option<String>,
     pub kind: SelectionRecordKind,
 }
+
+#[derive(Debug, Clone)]
+pub(super) struct ReferenceSpec {
+    pub slot: SelectionSlot,
+    pub target_kind: SelectionRecordKind,
+    pub endpoint: EndpointSpec,
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum EndpointSpec {
+    Stored {
+        handle: Option<Handle>,
+        name: String,
+    },
+    Owner {
+        handle: Handle,
+    },
+    Inheritance {
+        role: ContextRole,
+        handle: Option<Handle>,
+        name: String,
+    },
+    SourceDefault {
+        name: String,
+    },
+    StyleRegistration {
+        handle: Handle,
+        name: String,
+    },
+}
+
+pub(super) fn linetype_role(name: &str) -> Option<ContextRole> {
+    if name.is_empty() || name.eq_ignore_ascii_case("BYLAYER") {
+        Some(ContextRole::ByLayer)
+    } else if name.eq_ignore_ascii_case("BYBLOCK") {
+        Some(ContextRole::ByBlock)
+    } else {
+        None
+    }
+}
+
+fn stored(
+    slot: SelectionSlot,
+    kind: SelectionRecordKind,
+    handle: Option<Handle>,
+    name: &str,
+) -> ReferenceSpec {
+    let endpoint = if kind == SelectionRecordKind::LineType {
+        linetype_role(name).map(|role| EndpointSpec::Inheritance {
+            role,
+            handle,
+            name: name.into(),
+        })
+    } else {
+        None
+    }
+    .unwrap_or_else(|| EndpointSpec::Stored {
+        handle,
+        name: name.into(),
+    });
+    ReferenceSpec {
+        slot,
+        target_kind: kind,
+        endpoint,
+    }
+}
+
+/// Sole slot inventory for capture, validation and reconstruction.
+pub(super) fn describe(record: &SelectionRecord) -> Result<Vec<ReferenceSpec>, SelectionError> {
+    describe_payload(record.key, &record.payload)
+}
+
+pub(super) fn describe_payload(
+    key: SelectionRecordKey,
+    payload: &SelectionPayload,
+) -> Result<Vec<ReferenceSpec>, SelectionError> {
+    if let SelectionPayload::Entity(entity) = payload {
+        if !super::entity_policy::is_leaf(entity) {
+            return Err(SelectionError {
+                kind: SelectionErrorKind::UnsupportedContent,
+                source: Some(key),
+                slot: None,
+                message: "unsupported generic entity family".into(),
+            });
+        }
+    }
+    let mut refs = Vec::new();
+    if let Some(c) = super::entity_policy::common(payload) {
+        refs.push(ReferenceSpec {
+            slot: SelectionSlot::Owner,
+            target_kind: SelectionRecordKind::Object,
+            endpoint: EndpointSpec::Owner {
+                handle: c.owner_handle,
+            },
+        });
+        refs.push(stored(
+            SelectionSlot::Layer,
+            SelectionRecordKind::Layer,
+            c.layer_handle,
+            &c.layer,
+        ));
+        refs.push(stored(
+            SelectionSlot::LineType,
+            SelectionRecordKind::LineType,
+            c.linetype_handle,
+            &c.linetype,
+        ));
+    }
+    match payload {
+        SelectionPayload::MLine(v) => refs.push(ReferenceSpec {
+            slot: SelectionSlot::MLineStyle,
+            target_kind: SelectionRecordKind::Object,
+            endpoint: if v.style_handle.is_none_or(|h| h.is_null()) {
+                EndpointSpec::SourceDefault {
+                    name: v.style_name.clone(),
+                }
+            } else {
+                EndpointSpec::Stored {
+                    handle: v.style_handle,
+                    name: v.style_name.clone(),
+                }
+            },
+        }),
+        SelectionPayload::Layer(v) => refs.push(stored(
+            SelectionSlot::LineType,
+            SelectionRecordKind::LineType,
+            None,
+            &v.line_type,
+        )),
+        SelectionPayload::MLineStyle(v) => {
+            refs.push(ReferenceSpec {
+                slot: SelectionSlot::StyleRegistration,
+                target_kind: SelectionRecordKind::Object,
+                endpoint: EndpointSpec::StyleRegistration {
+                    handle: v.owner,
+                    name: v.name.clone(),
+                },
+            });
+            refs.extend(v.elements.iter().enumerate().map(|(i, e)| {
+                stored(
+                    SelectionSlot::StyleElementLineType(i),
+                    SelectionRecordKind::LineType,
+                    None,
+                    &e.linetype,
+                )
+            }));
+        }
+        _ => {}
+    }
+    Ok(refs)
+}
+
+#[cfg(test)]
+mod description_tests {
+    use super::*;
+
+    #[test]
+    fn dependency_slots_are_shared_for_common_roots() {
+        let entity = crate::entities::Ray::new(crate::Vector3::ZERO, crate::Vector3::UNIT_X);
+        let record = SelectionRecord {
+            key: SelectionRecordKey {
+                kind: SelectionRecordKind::Entity,
+                handle: Handle::new(50),
+            },
+            payload: SelectionPayload::Entity(Box::new(crate::EntityType::Ray(entity))),
+        };
+        let refs = describe(&record).unwrap();
+        assert_eq!(
+            refs.iter().map(|r| r.slot.clone()).collect::<Vec<_>>(),
+            vec![
+                SelectionSlot::Owner,
+                SelectionSlot::Layer,
+                SelectionSlot::LineType
+            ]
+        );
+        assert_eq!(refs[1].target_kind, SelectionRecordKind::Layer);
+        assert_eq!(refs[2].target_kind, SelectionRecordKind::LineType);
+    }
+}

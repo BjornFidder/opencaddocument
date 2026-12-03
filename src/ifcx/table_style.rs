@@ -347,21 +347,21 @@ fn named_in(
 
 pub(super) fn format_out(writer: &Writer<'_>, source: &CellStyle) -> CellFormat {
     let sets = |property| source.sets(property);
-    let mut margins = Margins::default();
-    margins.left =
-        (sets(P::MARGIN_LEFT) || source.margin_override_flags != 0).then_some(source.margin_left);
-    margins.top =
-        (sets(P::MARGIN_TOP) || source.margin_override_flags != 0).then_some(source.margin_top);
-    margins.right =
-        (sets(P::MARGIN_RIGHT) || source.margin_override_flags != 0).then_some(source.margin_right);
-    margins.bottom = (sets(P::MARGIN_BOTTOM) || source.margin_override_flags != 0)
-        .then_some(source.margin_bottom);
-    margins.horizontal_spacing = (sets(P::MARGIN_HORIZONTAL_SPACING)
-        || source.margin_override_flags != 0)
-        .then_some(source.horizontal_spacing);
-    margins.vertical_spacing = (sets(P::MARGIN_VERTICAL_SPACING)
-        || source.margin_override_flags != 0)
-        .then_some(source.vertical_spacing);
+    let margins = Margins {
+        left: (sets(P::MARGIN_LEFT) || source.margin_override_flags != 0)
+            .then_some(source.margin_left),
+        top: (sets(P::MARGIN_TOP) || source.margin_override_flags != 0)
+            .then_some(source.margin_top),
+        right: (sets(P::MARGIN_RIGHT) || source.margin_override_flags != 0)
+            .then_some(source.margin_right),
+        bottom: (sets(P::MARGIN_BOTTOM) || source.margin_override_flags != 0)
+            .then_some(source.margin_bottom),
+        horizontal_spacing: (sets(P::MARGIN_HORIZONTAL_SPACING)
+            || source.margin_override_flags != 0)
+            .then_some(source.horizontal_spacing),
+        vertical_spacing: (sets(P::MARGIN_VERTICAL_SPACING) || source.margin_override_flags != 0)
+            .then_some(source.vertical_spacing),
+    };
     let edges = source.applied_border_edges;
     let border = |flag: Edge, value: &CellBorder| {
         (edges.contains(flag) || !value.override_flags.is_empty())

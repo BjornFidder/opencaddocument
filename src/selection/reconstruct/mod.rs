@@ -169,6 +169,7 @@ pub enum ReconstructionBlockerKind {
     IncompatibleResource,
     InvalidGeometry,
     IncompatibleUnits,
+    ContextMismatch,
     InvalidPlacement,
     InvalidOrderAnchor,
 }
@@ -232,6 +233,7 @@ fn construction(error: impl std::fmt::Display) -> ReconstructionError {
 }
 
 mod plan;
+mod reservation;
 use super::references::SourceIndex;
 
 pub(super) fn run(
@@ -352,8 +354,7 @@ fn run_with_order(
         None
     } else {
         Some(
-            candidate
-                .try_reserve_handles(count)
+            reservation::reserve(&mut candidate, count)
                 .map_err(ReconstructionError::Reservation)?,
         )
     };
@@ -511,6 +512,11 @@ mod tests {
 
     #[test]
     fn late_order_construction_failure_discards_candidate() {
+        late_order_failure(false);
+        late_order_failure(true);
+    }
+
+    fn late_order_failure(generic: bool) {
         let line = || {
             EntityType::Line(Line::from_points(
                 Vector3::ZERO,
@@ -526,7 +532,11 @@ mod tests {
             handle: layer.handle,
         };
         source.layers.add(layer).unwrap();
-        let mut selected = line();
+        let mut selected = if generic {
+            EntityType::Circle(crate::entities::Circle::new())
+        } else {
+            line()
+        };
         selected.common_mut().layer = "Source walls".into();
         selected.common_mut().layer_handle = Some(layer_key.handle);
         let selected = source.add_entity(selected).unwrap();
