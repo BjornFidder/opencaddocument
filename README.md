@@ -69,8 +69,8 @@ requirements. See [owned selections](docs/selection.md) and the
 also enables `selection` and provides [versioned storage](docs/selection-storage.md).
 The [reconstruction API](docs/selection-reconstruction.md) builds an independent
 candidate from an explicit subset and reports the result for each requested root.
-The optional [MLINE preservation pilot](docs/ifcx-mline-preservation.md)
-uses these APIs for MLINEs in IFCCAD. Ray/XLine adapter integration remains separate.
+The optional [typed preservation adapter](docs/ifcx-mline-preservation.md)
+uses these APIs for MLINE, RAY and XLINE in IFCCAD, including PaperSpace and existing local block definitions.
 
 ## Logical IFCCAD conversion
 

@@ -185,15 +185,29 @@ fn maps_identify_converted_entities_in_model_paper_and_blocks() {
 }
 
 #[test]
-fn export_map_omits_unsupported_entities_and_reports_the_loss() {
+fn export_map_accounts_for_optional_ray_preservation() {
     let (mut document, line) = line_document();
     let ray = document
         .add_entity(EntityType::Ray(Ray::new(Vector3::ZERO, Vector3::UNIT_X)))
         .unwrap();
     let typed = Ifcx.export_ifccad(&document).unwrap();
     assert!(typed.entity_ids.contains_key(&line));
-    assert!(!typed.entity_ids.contains_key(&ray));
-    assert!(!typed.losses.is_empty());
+    if cfg!(feature = "mline-pilot") {
+        assert!(typed.entity_ids.contains_key(&ray));
+        // Retained source-context diagnostics (for example unitless input)
+        // remain valid even though this root is no longer omitted.
+        let preserved = typed
+            .drawing
+            .model
+            .entities
+            .iter()
+            .find(|entity| entity.id() == typed.entity_ids[&ray])
+            .unwrap();
+        assert!(preserved.as_opaque().is_some());
+    } else {
+        assert!(!typed.entity_ids.contains_key(&ray));
+        assert!(!typed.losses.is_empty());
+    }
     let entity = typed.drawing.model.entities.first().unwrap();
     assert_eq!(typed.entity_ids[&line], entity.id());
     let IfccadEntity::Native(entity) = entity else {

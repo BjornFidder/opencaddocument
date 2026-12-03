@@ -434,24 +434,6 @@ pub fn cad_path(source: &Source) -> Result<String, Error> {
     Ok(qualified)
 }
 
-#[cfg(test)]
-mod locator_tests {
-    use super::*;
-
-    #[test]
-    fn spelling_cannot_qualify_an_unsupported_uri() {
-        let source = Source {
-            id: Id(1),
-            name: "Remote font".into(),
-            location: ifccad::IfccadExternalSourceLocation::UriReference {
-                uri: "https://example.invalid/font.shx".into(),
-            },
-            cad_path_spelling: Some("https://example.invalid/font.shx".into()),
-            source: Content::Shx {},
-        };
-        assert!(cad_path(&source).is_err());
-    }
-}
 pub(super) fn source(drawing: &IfccadDocument, id: Id) -> Result<&Source, Error> {
     drawing
         .external_sources
@@ -948,5 +930,24 @@ pub(super) fn table_connection(
                 None => path,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod locator_tests {
+    use super::*;
+
+    #[test]
+    fn spelling_cannot_qualify_an_unsupported_uri() {
+        let source = Source {
+            id: Id(1),
+            name: "Remote font".into(),
+            location: ifccad::IfccadExternalSourceLocation::UriReference {
+                uri: "https://example.invalid/font.shx".into(),
+            },
+            cad_path_spelling: Some("https://example.invalid/font.shx".into()),
+            source: Content::Shx {},
+        };
+        assert!(cad_path(&source).is_err());
     }
 }

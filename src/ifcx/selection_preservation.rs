@@ -1,4 +1,4 @@
-//! Preserve MLINE roots through owner-scoped DocumentSelection backing.
+//! Preserve MLINE/RAY/XLINE roots through owner-scoped DocumentSelection backing.
 use super::*;
 use crate::objects::{ObjectType, SortEntitiesTable};
 use crate::selection::*;
@@ -12,6 +12,23 @@ use std::collections::HashSet;
 
 const PROVIDER: &str = "opencaddocument";
 const SCHEMA: &str = "opencaddocument.document-selection";
+pub(super) fn needs_preservation(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::MLine(_) | EntityType::Ray(_) | EntityType::XLine(_)
+    )
+}
+fn preserved_common(payload: &SelectionPayload) -> Option<&EntityCommon> {
+    match payload {
+        SelectionPayload::MLine(root) => Some(&root.common),
+        SelectionPayload::Entity(root)
+            if matches!(root.as_ref(), EntityType::Ray(_) | EntityType::XLine(_)) =>
+        {
+            Some(root.common())
+        }
+        _ => None,
+    }
+}
 const ROOT_LINETYPE: &str = "root-linetype";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +57,7 @@ impl<T> Owner<T> {
 }
 
 fn error(message: impl std::fmt::Display) -> Error {
-    annotation::invalid(&format!("MLINE preservation pilot: {message}"))
+    annotation::invalid(&format!("selection preservation: {message}"))
 }
 
 pub(super) fn capture_group(
@@ -52,7 +69,7 @@ pub(super) fn capture_group(
     let roots: Vec<_> = entities
         .iter()
         .copied()
-        .filter(|e| matches!(e, EntityType::MLine(_)))
+        .filter(|e| needs_preservation(e))
         .collect();
     if roots.is_empty() {
         return Ok(HashMap::new());
@@ -83,7 +100,15 @@ pub(super) fn capture_group(
     let selection = DocumentSelection::capture(writer.document, &request)
         .map_err(error)?
         .selection;
-    let bytes = selection_storage::encode(&selection).map_err(error)?;
+    let (version, bytes) = selection_storage::encode_versioned(&selection).map_err(error)?;
+    if version != 4 && u32::from(version) != owner.storage_version() {
+        return Err(error("captured storage version disagrees with owner"));
+    }
+    let profile = if version == 4 {
+        "typed-selection-1"
+    } else {
+        "mline-selection-1"
+    };
     let mut output = HashMap::new();
     let mut records = vec![IfccadPreservationRecord {
         id: backing,
@@ -99,7 +124,7 @@ pub(super) fn capture_group(
         storage_backing: None,
         payload: Some(IfccadPreservationPayload {
             schema: SCHEMA.into(),
-            version: owner.storage_version(),
+            version: u32::from(version),
             kind: IfccadPreservationPayloadKind::AdapterSnapshot,
             bytes,
         }),
@@ -111,7 +136,7 @@ pub(super) fn capture_group(
             .get(&common.layer.to_ascii_lowercase())
             .ok_or_else(|| error("source layer did not convert"))?;
         let id = writer.entity_id(common.handle)?;
-        let (record_id, bindings) = writer.mline_identity(common.handle)?;
+        let (record_id, bindings) = writer.preserved_identity(common.handle)?;
         let mut reachable = HashSet::from([SelectionRecordKey {
             kind: SelectionRecordKind::Entity,
             handle: common.handle,
@@ -182,7 +207,7 @@ pub(super) fn capture_group(
     preservation.sources.push(IfccadPreservationSource {
         id: namespace,
         provider: PROVIDER.into(),
-        provider_revision: "mline-selection-1".into(),
+        provider_revision: profile.into(),
         origin: IfccadPreservationOrigin::CadDocument,
         source_version: None,
     });
@@ -248,7 +273,16 @@ pub(super) fn check_preservation_scope(drawing: &IfccadDocument) -> Result<(), E
                 && record.representation == ifccad::IfccadPreservationRepresentation::CodecTyped
                 && record.payload.as_ref().is_some_and(|p| {
                     p.schema == SCHEMA
-                        && p.version == owner.storage_version()
+                        && match envelope
+                            .sources
+                            .iter()
+                            .find(|s| s.id == record.source_id)
+                            .map(|s| s.provider_revision.as_str())
+                        {
+                            Some("mline-selection-1") => p.version == owner.storage_version(),
+                            Some("typed-selection-1") => p.version == 4,
+                            _ => false,
+                        }
                         && p.kind == ifccad::IfccadPreservationPayloadKind::AdapterSnapshot
                 })
         } else {
@@ -264,7 +298,10 @@ pub(super) fn check_preservation_scope(drawing: &IfccadDocument) -> Result<(), E
     }
     for source in &envelope.sources {
         if source.provider != PROVIDER
-            || source.provider_revision != "mline-selection-1"
+            || !matches!(
+                source.provider_revision.as_str(),
+                "mline-selection-1" | "typed-selection-1"
+            )
             || !used_sources.contains(source.id.as_str())
         {
             return Err(error(format!(
@@ -305,7 +342,7 @@ pub(super) fn restore(
                 .iter()
                 .any(|entity| entity.as_opaque().is_some())
             {
-                return Err(error("missing imported block for retained MLINE"));
+                return Err(error("missing imported block for retained root"));
             }
             continue;
         };
@@ -315,7 +352,7 @@ pub(super) fn restore(
             .any(|entity| entity.as_opaque().is_some())
             && !crate::selection::block_definition::is_local(document, record)
         {
-            return Err(error("retained MLINE requires a local block definition"));
+            return Err(error("retained root requires a local block definition"));
         }
         if let Some(context) = context.as_deref_mut() {
             context.remember_block(record.handle, block.id);
@@ -340,10 +377,32 @@ pub(super) fn restore(
             let id = record.storage_backing.expect("checked backing");
             let backing = records[&id];
             if let std::collections::hash_map::Entry::Vacant(entry) = selections.entry(id) {
-                let selection = selection_storage::decode(
+                let (version, selection) = selection_storage::decode_versioned(
                     &backing.payload.as_ref().expect("checked payload").bytes,
                 )
                 .map_err(error)?;
+                let payload = backing.payload.as_ref().expect("checked payload");
+                let source = envelope
+                    .sources
+                    .iter()
+                    .find(|s| s.id == backing.source_id)
+                    .ok_or_else(|| error("missing package source"))?;
+                if u32::from(version) != payload.version {
+                    return Err(error("payload metadata and frame version disagree"));
+                }
+                for key in selection.roots() {
+                    let root = selection
+                        .records()
+                        .iter()
+                        .find(|r| r.key == *key)
+                        .ok_or_else(|| error("missing package root"))?;
+                    if preserved_common(&root.payload).is_none()
+                        || (source.provider_revision == "mline-selection-1"
+                            && !matches!(root.payload, SelectionPayload::MLine(_)))
+                    {
+                        return Err(error("unsupported preservation root family"));
+                    }
+                }
                 if selection.namespace() != backing.source_key {
                     return Err(error("preservation package namespace mismatch"));
                 }
@@ -367,9 +426,9 @@ pub(super) fn restore(
                 || !selection
                     .records()
                     .iter()
-                    .any(|r| r.key == key && matches!(r.payload, SelectionPayload::MLine(_)))
+                    .any(|r| r.key == key && preserved_common(&r.payload).is_some())
             {
-                return Err(error("preservation root is not a captured MLINE"));
+                return Err(error("preservation root is not a captured supported root"));
             }
             if !claimed.insert((id, key)) {
                 return Err(error("duplicate preservation root"));
@@ -420,7 +479,7 @@ pub(super) fn restore(
             )? {
                 blocked.push((opaque, record, pattern, reason, owner, following));
             } else if let Some(context) = context.as_deref_mut() {
-                context.remember_mline(handles[&opaque.id], record);
+                context.remember_preserved(handles[&opaque.id], record);
             }
         }
     }
@@ -446,7 +505,7 @@ pub(super) fn restore(
             )?;
         }
     } else if !blocked.is_empty() {
-        return Err(error("blocked MLINE requires an IFCCAD roundtrip context"));
+        return Err(error("blocked root requires an IFCCAD roundtrip context"));
     }
     Ok(())
 }
@@ -489,14 +548,12 @@ fn restore_one(
         handles,
         losses,
     } = target;
-    let Some(SelectionPayload::MLine(source)) = selection
+    let source = selection
         .records()
         .iter()
         .find(|r| r.key == root)
-        .map(|r| &r.payload)
-    else {
-        return Err(error("selection root is not an MLINE"));
-    };
+        .and_then(|r| preserved_common(&r.payload))
+        .ok_or_else(|| error("unsupported selection root"))?;
     let Some(layer) = opaque
         .layer_id
         .and_then(|id| names.layer_handles.get(&id))
@@ -504,7 +561,7 @@ fn restore_one(
     else {
         return Ok(Some("Missing current layer".into()));
     };
-    let mut current = source.common.clone();
+    let mut current = source.clone();
     if let Some(id) = pattern {
         let Some(name) = names.line_patterns.get(&id) else {
             return Ok(Some(format!("Missing required line pattern {}", id.0)));
@@ -615,7 +672,7 @@ fn restore_one(
     let mut candidate = outcome.document;
     candidate
         .get_entity_mut(entity)
-        .ok_or_else(|| error("missing reconstructed MLINE"))?
+        .ok_or_else(|| error("missing reconstructed root"))?
         .common_mut()
         .linetype_scale = current.linetype_scale;
     handles.insert(opaque.id, entity);
