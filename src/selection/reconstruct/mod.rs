@@ -233,7 +233,6 @@ fn construction(error: impl std::fmt::Display) -> ReconstructionError {
 }
 
 mod plan;
-mod reservation;
 use super::references::SourceIndex;
 
 pub(super) fn run(
@@ -354,7 +353,8 @@ fn run_with_order(
         None
     } else {
         Some(
-            reservation::reserve(&mut candidate, count)
+            candidate
+                .try_reserve_handles(count)
                 .map_err(ReconstructionError::Reservation)?,
         )
     };

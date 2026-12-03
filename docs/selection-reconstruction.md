@@ -153,13 +153,9 @@ Point display mode and size must match the target bit-for-bit, with finite
 sizes. A mismatch yields ContextMismatch only for Point; other roots continue.
 The target header is never changed to make a Point qualify.
 
-The pinned codec does not yet census Spline/Ray/XLine geometry. A private
-reservation adapter temporarily substitutes only those handle-free geometries
-with Point images carrying their exact common state, runs the unchanged codec
-census, and restores the exact original shared images on success or failure.
-Exhaustive field guards qualify that geometry has no extra handles. Raw backing,
-common attachments, dangling references, other carriers and allocation floors
-remain subject to the existing census. Nothing is inserted as a Point.
+Handle reservation runs the codec census directly; it covers Spline, Ray and
+XLine like the other handle-free geometries. Raw backing, common attachments,
+dangling references, other carriers and allocation floors remain subject to it.
 
 The compact physical gallery exercises all ten root kinds plus a fit-only
 Spline in ModelSpace, two layouts and Inner nested in Outer. Both current outer
