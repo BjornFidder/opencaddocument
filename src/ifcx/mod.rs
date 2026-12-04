@@ -49,6 +49,7 @@ mod external_sources;
 mod file_fonts;
 mod file_sources;
 pub use file_sources::cad_path as external_source_cad_path;
+mod instance_clip;
 mod xref;
 pub use external_sources::{
     dwg_external_source_content, dwg_xref_fingerprint_guid, dxf_external_source_content,
@@ -87,7 +88,7 @@ const TEMPLATE: &str = r#"{
     "author": "OpenCAD",
     "timestamp": "1970-01-01T00:00:00Z"
   },
-  "imports": [{ "uri": "urn:example:ifccad:0.13.0" }],
+  "imports": [{ "uri": "urn:example:ifccad:0.14.0" }],
   "schemas": {},
   "data": [
     {
@@ -106,7 +107,7 @@ const TEMPLATE: &str = r#"{
           "nextLayoutId": 2,
           "nextLinePatternId": 1,
           "nextExternalSourceId": 1,
-          "profileVersion": "0.13.0",
+          "profileVersion": "0.14.0",
           "nextUcsId": 1,
           "nextModelWindowId": 1
         }
@@ -291,6 +292,11 @@ impl Ifcx {
         document.header.insertion_units = unit_code(&drawing.length_unit);
         document.header.plotstyle_mode =
             drawing.plot_style_mode == IfccadPlotStyleMode::ColorDependent;
+        document.header.xclip_frame = match drawing.instance_clip_frame {
+            ifccad::IfccadClipFrameMode::Hidden => 0,
+            ifccad::IfccadClipFrameMode::DisplayAndPlot => 1,
+            ifccad::IfccadClipFrameMode::DisplayOnly => 2,
+        };
         document.header.attribute_visibility = match drawing.attribute_visibility {
             ifccad::IfccadAttributeVisibility::Normal => 1,
             ifccad::IfccadAttributeVisibility::HideAll => 0,
@@ -464,6 +470,7 @@ impl Ifcx {
         #[cfg(feature = "mline-pilot")]
         if let Some(context) = context.as_deref_mut() {
             context.remember_file_sources(drawing, &document, &names, &handles)?;
+            context.remember_instance_clips(drawing, &document, &handles)?;
         }
         #[cfg(feature = "mline-pilot")]
         selection_preservation::restore(
@@ -559,6 +566,12 @@ impl Ifcx {
             context.reserve_ids(document, &mut drawing)?;
         }
         drawing.length_unit = unit_name(document.header.insertion_units);
+        drawing.instance_clip_frame = match document.header.xclip_frame {
+            0 => ifccad::IfccadClipFrameMode::Hidden,
+            1 => ifccad::IfccadClipFrameMode::DisplayAndPlot,
+            2 => ifccad::IfccadClipFrameMode::DisplayOnly,
+            _ => return Err("invalid XCLIPFRAME".into()),
+        };
         drawing.plot_style_mode = if document.header.plotstyle_mode {
             IfccadPlotStyleMode::ColorDependent
         } else {
@@ -860,6 +873,14 @@ fn add_in(
     }
     let cad_color = converted.common().color;
     let handle = document.add_entity(converted)?;
+    let clip = match &entity.kind {
+        IfccadEntityKind::Xref(xref) => xref.clip.as_deref(),
+        IfccadEntityKind::BlockInstance { clip, .. } => clip.as_deref(),
+        _ => None,
+    };
+    if let Some(clip) = clip {
+        instance_clip::attach(document, handle, clip, losses)?;
+    }
     if let IfccadMode::Explicit(color) = &entity.appearance.color {
         note_indexed_color_loss(
             losses,
@@ -990,6 +1011,17 @@ impl Writer<'_> {
             self.losses.note(entity.as_entity().entity_type());
             return Ok(None);
         };
+        if let EntityType::Insert(insert) = entity {
+            match instance_clip::out(self, insert)? {
+                instance_clip::ClipExport::Absent => {}
+                instance_clip::ClipExport::Present(clip) => match &mut kind {
+                    IfccadEntityKind::Xref(xref) => xref.clip = Some(clip),
+                    IfccadEntityKind::BlockInstance { clip: value, .. } => *value = Some(clip),
+                    _ => return Err("clip attached to non-instance conversion".into()),
+                },
+                instance_clip::ClipExport::Unsupported => return Ok(None),
+            }
+        }
         if let (EntityType::Dimension(source), IfccadEntityKind::Dimension(target)) =
             (entity, &mut kind)
         {
@@ -1453,6 +1485,7 @@ impl Writer<'_> {
                 };
                 let attributes = attributes::children_out(self, insert)?;
                 IfccadEntityKind::BlockInstance {
+                    clip: None,
                     attributes,
                     annotation: None,
                     definition_id,

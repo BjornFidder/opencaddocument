@@ -344,6 +344,7 @@ impl Writer<'_> {
             return Ok(None);
         };
         Ok(Some(IfccadEntityKind::Xref(IfccadXref {
+            clip: None,
             source_id,
             transform: IfccadBlockTransform {
                 placement,

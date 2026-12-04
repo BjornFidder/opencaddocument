@@ -278,6 +278,7 @@ fn canonical(
 /// Resource-only conversion context: never clone the drawing's entity graph.
 fn resources(d: &IfccadDocument) -> IfccadDocument {
     IfccadDocument {
+        instance_clip_frame: d.instance_clip_frame,
         external_sources: d.external_sources.clone(),
         table_styles: Vec::new(),
         table_data_links: Vec::new(),

@@ -700,6 +700,7 @@ mod tests {
         };
         assert!(native(&a, &b, "p0", &mut PictureNumerics::default()).is_err());
         let a = IfccadEntityKind::BlockInstance {
+            clip: None,
             attributes: Vec::new(),
             annotation: None,
             definition_id: 1,
@@ -710,6 +711,7 @@ mod tests {
             },
         };
         let b = IfccadEntityKind::BlockInstance {
+            clip: None,
             attributes: Vec::new(),
             annotation: None,
             definition_id: 1,
