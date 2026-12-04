@@ -575,6 +575,7 @@ pub fn native_source(case: &SpatialCase) -> IfccadDocument {
             &mut d,
             &template,
             IfccadEntityKind::BlockInstance {
+                clip: None,
                 attributes: Vec::new(),
                 annotation: None,
                 definition_id: 20,
@@ -611,6 +612,7 @@ pub fn native_source(case: &SpatialCase) -> IfccadDocument {
             &mut d,
             &template,
             IfccadEntityKind::BlockInstance {
+                clip: None,
                 attributes: Vec::new(),
                 annotation: None,
                 definition_id: id,

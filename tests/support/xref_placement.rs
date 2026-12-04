@@ -59,6 +59,7 @@ pub fn mixed_owners() -> IfccadDocument {
                 let mut e = template.clone();
                 e.id = d.id_counters.allocate_entity_id().unwrap();
                 e.kind = IfccadEntityKind::BlockInstance {
+                    clip: None,
                     definition_id: id,
                     attributes: vec![],
                     annotation: None,

@@ -1,6 +1,22 @@
 # External sources and XREF placements
 
-The development mapping pairs with IFCCAD profile 0.13.0 / CBOR 13. The core
+## Shared instance clips
+
+Profile14/CBOR14 maps the same owned clip definition on ordinary block INSERTs
+and XREF INSERTs. It retains rectangle/polygon boundaries, enabled/inverted
+state, known inverted XYZ records, signed back/front depths and drawing frame
+mode. Clip-local coordinates map to the unplaced definition/source; instance,
+base-point and unit transforms remain outside that map. The CAD pair is retained
+as ordered inverse/forward affine factors rather than flattened approximately.
+Unsupported or inconsistent filters are diagnosed; they are not silently
+exported as unclipped instances. Context-aware save preserves unchanged native
+factorization, while live clip edits, disabling and deletion take precedence.
+The existing preservation envelope2 and provider payload versions are unchanged;
+RAY/XLINE restoration remains separately governed by its selection predicates.
+
+## Source mapping
+
+The development mapping pairs with IFCCAD profile 0.14.0 / CBOR 14. The core
 owns native source/location validation. Document maps DWG XREF definitions to
 drawing-local external sources and INSERTs to native XREF placements.
 `import_ifccad_preserving` and `export_ifccad_preserving` retain native source

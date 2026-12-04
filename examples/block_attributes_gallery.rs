@@ -451,6 +451,7 @@ pub fn gallery() -> Result<IfccadDocument, Box<dyn std::error::Error + Send + Sy
             attributes,
             transform,
             annotation,
+            ..
         } = &mut e.kind
         {
             *definition_id = nested.id;

@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 /// CAD handles inside it refer to that session and are rebuilt on reopen.
 #[derive(Clone, Debug)]
 pub struct IfccadRoundtripContext {
+    instance_clips: HashMap<Handle, crate::ifcx::instance_clip::Snapshot>,
     file_sources: crate::ifcx::file_sources::State,
     external_source_definition_names: HashMap<Handle, String>,
     external_source_history: HashMap<(Handle, String), ifccad::IfccadExternalSource>,
@@ -153,6 +154,7 @@ fn exported_pattern(writer: &Writer<'_>, handle: Handle) -> Option<IfccadLinePat
 impl IfccadRoundtripContext {
     pub(in crate::ifcx) fn new(drawing: &IfccadDocument) -> Self {
         Self {
+            instance_clips: HashMap::new(),
             file_sources: crate::ifcx::file_sources::State::new(drawing),
             external_source_definition_names: HashMap::new(),
             external_source_history: HashMap::new(),
@@ -169,6 +171,48 @@ impl IfccadRoundtripContext {
             blocks: HashMap::new(),
             patterns: HashMap::new(),
             model_id: drawing.model.id,
+        }
+    }
+
+    pub(in crate::ifcx) fn remember_instance_clips(
+        &mut self,
+        drawing: &IfccadDocument,
+        document: &Document,
+        handles: &HashMap<u64, Handle>,
+    ) -> Result<(), Error> {
+        for entity in drawing
+            .model
+            .entities
+            .iter()
+            .chain(drawing.paper_layouts.iter().flat_map(|p| &p.entities))
+            .chain(drawing.blocks.iter().flat_map(|b| &b.entities))
+            .filter_map(IfccadEntity::as_native)
+        {
+            let clip = match &entity.kind {
+                ifccad::IfccadEntityKind::Xref(x) => x.clip.as_ref(),
+                ifccad::IfccadEntityKind::BlockInstance { clip, .. } => clip.as_ref(),
+                _ => None,
+            };
+            let (Some(clip), Some(handle)) = (clip, handles.get(&entity.id)) else {
+                continue;
+            };
+            if let Some(snapshot) =
+                crate::ifcx::instance_clip::Snapshot::capture(document, *handle, clip.clone())?
+            {
+                self.instance_clips.insert(*handle, snapshot);
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::ifcx) fn retained_instance_clip(
+        &self,
+        document: &Document,
+        insert: &acadrust::entities::Insert,
+    ) -> Result<Option<Box<ifccad::IfccadInstanceClip>>, Error> {
+        match self.instance_clips.get(&insert.common.handle) {
+            Some(snapshot) => snapshot.current_native(document, insert),
+            None => Ok(None),
         }
     }
 
