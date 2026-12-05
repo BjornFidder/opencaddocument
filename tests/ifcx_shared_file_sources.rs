@@ -135,12 +135,12 @@ fn link(cad: &mut Document, name: &str, adapter: &str, connection: &str) {
             handle,
             owner,
             reactors: vec![owner],
-            data: ClassObjectData::DataLink(DataLink {
+            data: ClassObjectData::DataLink(Box::new(DataLink {
                 data_adapter: adapter.into(),
                 connection_string: connection.into(),
                 hard_owner: owner,
                 ..Default::default()
-            }),
+            })),
             ..Default::default()
         }),
     );
@@ -154,7 +154,7 @@ fn multileader_default_font_binding_survives_native_save() {
     style.handle = cad.allocate_handle();
     style.default_text = r"{\F../Fonts/default.shx;Default}".into();
     cad.objects
-        .insert(style.handle, ObjectType::MultiLeaderStyle(style));
+        .insert(style.handle, ObjectType::MultiLeaderStyle(Box::new(style)));
     let mut native = Ifcx.export_ifccad(&cad).unwrap().drawing;
     let default = &mut native
         .multi_leader_styles

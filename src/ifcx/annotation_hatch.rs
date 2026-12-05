@@ -309,7 +309,7 @@ pub(super) fn import_all(
             document.context_scales.insert(handle, scale);
             document
                 .objects
-                .insert(handle, ObjectType::ObjectContextData(context));
+                .insert(handle, ObjectType::ObjectContextData(Box::new(context)));
             let Some(ObjectType::Dictionary(d)) = document.objects.get_mut(&collection) else {
                 unreachable!()
             };

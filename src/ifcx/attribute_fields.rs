@@ -415,7 +415,7 @@ pub(super) fn reconstruct(
                 objects: field.referenced_objects.clone(),
             },
         );
-        doc.objects.insert(h, ObjectType::Field(field));
+        doc.objects.insert(h, ObjectType::Field(Box::new(field)));
         all.push(h);
     }
     let nod = doc.header.named_objects_dict_handle;

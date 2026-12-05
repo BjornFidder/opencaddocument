@@ -189,7 +189,7 @@ pub(in crate::ifcx) fn import(
         style.is_annotative = source.annotative;
         document
             .objects
-            .insert(handle, ObjectType::MultiLeaderStyle(style));
+            .insert(handle, ObjectType::MultiLeaderStyle(Box::new(style)));
         if let Some(ObjectType::Dictionary(d)) = document.objects.get_mut(&dictionary) {
             d.insert(&source.name, handle);
         }

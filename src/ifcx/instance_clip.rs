@@ -488,7 +488,7 @@ pub(super) fn attach(
     filter.clip_bound_transform = boundary;
     document
         .objects
-        .insert(handle, ObjectType::SpatialFilter(filter));
+        .insert(handle, ObjectType::SpatialFilter(Box::new(filter)));
     if let IfccadClipBoundary::Inverted(v) = &clip.boundary {
         let dictionary = document.ensure_extension_dictionary(handle);
         let record_handle = document.allocate_handle();

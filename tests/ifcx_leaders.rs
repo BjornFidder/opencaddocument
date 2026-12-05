@@ -239,7 +239,7 @@ fn block_labels_styles_and_physical_transports_keep_direct_binding() {
     style.description = "independent style".into();
     document
         .objects
-        .insert(style_handle, ObjectType::MultiLeaderStyle(style));
+        .insert(style_handle, ObjectType::MultiLeaderStyle(Box::new(style)));
     let mut value = MultiLeader::new();
     value.set_block_content(block_handle, Vector3::new(10., 20., 0.));
     value.style_handle = Some(style_handle);

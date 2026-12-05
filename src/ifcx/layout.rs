@@ -42,7 +42,7 @@ pub(super) fn write(writer: &mut Writer) -> Result<(), Error> {
         .objects
         .values()
         .filter_map(|object| match object {
-            ObjectType::Layout(layout) => Some(layout),
+            ObjectType::Layout(layout) => Some(&**layout),
             _ => None,
         })
         .collect();

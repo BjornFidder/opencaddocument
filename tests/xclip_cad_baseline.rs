@@ -50,7 +50,7 @@ fn roundtrip(filter: SpatialFilter) -> Vec<SpatialFilter> {
     filter.owner = owner;
     document
         .objects
-        .insert(handle, ObjectType::SpatialFilter(filter));
+        .insert(handle, ObjectType::SpatialFilter(Box::new(filter)));
     [false, true]
         .into_iter()
         .map(|dwg| {
@@ -59,7 +59,7 @@ fn roundtrip(filter: SpatialFilter) -> Vec<SpatialFilter> {
                 .objects
                 .values()
                 .filter_map(|object| match object {
-                    ObjectType::SpatialFilter(filter) => Some(filter.clone()),
+                    ObjectType::SpatialFilter(filter) => Some((**filter).clone()),
                     _ => None,
                 })
                 .collect();
@@ -142,7 +142,7 @@ fn inverted_roundtrip_sections() {
     ];
     document
         .objects
-        .insert(handle, ObjectType::SpatialFilter(filter));
+        .insert(handle, ObjectType::SpatialFilter(Box::new(filter)));
     let root_handle = document.header.named_objects_dict_handle;
     if let Some(ObjectType::Dictionary(root)) = document.objects.get_mut(&root_handle) {
         root.add_entry("XCLIP_BASELINE", handle);

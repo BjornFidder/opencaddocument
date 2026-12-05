@@ -104,7 +104,7 @@ fn table_formula_rebinds_to_a_later_table_in_both_directions() {
     let field = document.allocate_handle();
     document.objects.insert(
         field,
-        ObjectType::Field(Field {
+        ObjectType::Field(Box::new(Field {
             handle: field,
             owner: source,
             evaluator_id: "AcExpr".into(),
@@ -113,7 +113,7 @@ fn table_formula_rebinds_to_a_later_table_in_both_directions() {
             value: CellValue::number(13.0),
             value_string: "13.0".into(),
             ..Default::default()
-        }),
+        })),
     );
     let Some(EntityType::Table(table)) = document.get_entity_mut(source) else {
         panic!("missing table")
@@ -503,13 +503,13 @@ fn grouped_gallery_reopens_through_ifcx_cbor_and_all_three_ac1032_writers() {
     style.modern_cell_style_handle = template.common.handle;
     document
         .objects
-        .insert(template.common.handle, ObjectType::TableTemplate(template));
+        .insert(template.common.handle, ObjectType::TableTemplate(Box::new(template)));
     if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&styles) {
         dictionary.insert(&style.name, style.handle);
     }
     document
         .objects
-        .insert(style.handle, ObjectType::TableStyle(style));
+        .insert(style.handle, ObjectType::TableStyle(Box::new(style)));
 
     let link_owner = document.ensure_subdictionary("ACAD_DATALINK");
     let link = document.allocate_handle();
@@ -522,14 +522,14 @@ fn grouped_gallery_reopens_through_ifcx_cbor_and_all_three_ac1032_writers() {
             handle: link,
             owner: link_owner,
             reactors: vec![link_owner],
-            data: ClassObjectData::DataLink(DataLink {
+            data: ClassObjectData::DataLink(Box::new(DataLink {
                 data_adapter: "AcExcel".into(),
                 connection_string: "stock.xlsx!Items!A1:B2".into(),
                 description: "Stored stock link".into(),
                 update_option: 2,
                 hard_owner: link_owner,
                 ..Default::default()
-            }),
+            })),
             ..Default::default()
         }),
     );
@@ -690,7 +690,7 @@ fn grouped_gallery_reopens_through_ifcx_cbor_and_all_three_ac1032_writers() {
         let handle = document.allocate_handle();
         document.objects.insert(
             handle,
-            ObjectType::Field(Field {
+            ObjectType::Field(Box::new(Field {
                 handle,
                 owner: first,
                 evaluator_id: evaluator.into(),
@@ -699,7 +699,7 @@ fn grouped_gallery_reopens_through_ifcx_cbor_and_all_three_ac1032_writers() {
                 value: CellValue::number(value),
                 value_string: value.to_string(),
                 ..Default::default()
-            }),
+            })),
         );
         let Some(EntityType::Table(table)) = document.get_entity_mut(first) else {
             panic!("missing table")

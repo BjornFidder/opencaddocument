@@ -246,7 +246,7 @@ pub(super) fn import(
                 owner,
                 &settings.name,
                 false,
-                ClassObjectData::DataLink(data),
+                ClassObjectData::DataLink(Box::new(data)),
             );
         }
     }

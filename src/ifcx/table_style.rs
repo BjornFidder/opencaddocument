@@ -168,7 +168,7 @@ pub(super) fn import_styles(
             style.modern_cell_style_handle = template.common.handle;
             document
                 .objects
-                .insert(template.common.handle, ObjectType::TableTemplate(template));
+                .insert(template.common.handle, ObjectType::TableTemplate(Box::new(template)));
         }
         let handle = style.handle;
         if let Some(ObjectType::Dictionary(entries)) = document.objects.get_mut(&dictionary) {
@@ -176,7 +176,7 @@ pub(super) fn import_styles(
         }
         document
             .objects
-            .insert(handle, ObjectType::TableStyle(style));
+            .insert(handle, ObjectType::TableStyle(Box::new(style)));
     }
     Ok(())
 }
