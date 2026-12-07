@@ -360,6 +360,23 @@ pub(super) fn decode(
             }
             Native::Draw(Primitive::Text(Box::new(text)))
         }
+        // Typed since acadrust cc68c44 (were `Unknown` records): no leader
+        // graphic primitive holds them yet.
+        other @ (Cad::Mesh { .. }
+        | Cad::Shell { .. }
+        | Cad::XLine(_)
+        | Cad::Ray(_)
+        | Cad::PlotStyleName(_)
+        | Cad::PushClip(_)
+        | Cad::PopClip
+        | Cad::PushTransform2(_)
+        | Cad::LwPolyline(_)) => {
+            return Err(format!(
+                "unsupported proxy record {}; complete snapshot unavailable",
+                other.record_type()
+            )
+            .into())
+        }
     })
 }
 
