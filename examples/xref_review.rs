@@ -137,9 +137,9 @@ fn main() -> std::result::Result<(), Error> {
         load_ifccad_bytes(encoded.bytes(), Default::default())?;
         std::fs::write(public.join("xrefs.ifcx"), encoded.bytes())?;
     }
-    let (native, mut context) = Ifcx.import_ifccad_preserving(&d)?;
+    let (native, mut context) = Ifccad.import_ifccad_preserving(&d)?;
     assert!(native.losses.is_empty());
-    let back = Ifcx.export_ifccad_preserving(&native.document, &mut context)?;
+    let back = Ifccad.export_ifccad_preserving(&native.document, &mut context)?;
     assert_eq!(back.drawing.external_sources, d.external_sources);
     std::fs::write(
         drawings.join("hoofd.ifcx"),
@@ -156,7 +156,7 @@ fn main() -> std::result::Result<(), Error> {
         let (bytes, losses) = format.write(&native.document)?;
         assert!(losses.is_empty());
         let (read, _) = format.read(&bytes)?;
-        let back = Ifcx.export_ifccad(&read)?;
+        let back = Ifccad.export_ifccad(&read)?;
         validate_ifccad_document(&back.drawing)?;
         assert_eq!(back.drawing.external_sources.len(), 1);
         let IfccadExternalSourceContent::Dwg {

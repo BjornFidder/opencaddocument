@@ -1,12 +1,12 @@
 //! Reproducible, strictly read-back development review files. No overwrite.
-#[cfg(feature = "ifcx")]
+#[cfg(feature = "ifccad")]
 #[path = "support/dimension_cases.rs"]
 mod cases;
 
-#[cfg(feature = "ifcx")]
+#[cfg(feature = "ifccad")]
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use ifccad::*;
-    use opencaddocument::{Document, DwgReader, DwgWriter, DxfReader, DxfWriter, Ifcx};
+    use opencaddocument::{Document, DwgReader, DwgWriter, DxfReader, DxfWriter, Ifccad};
     use serde_json::json;
     use std::path::Path;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         )?;
         write(&root, "source.ifcx", encoded.bytes())?;
         write(&root, "source.cbor", cbor.bytes())?;
-        let imported = Ifcx.import_ifccad(&drawing)?;
+        let imported = Ifccad.import_ifccad(&drawing)?;
         let mut diagnostics = json!({"import":losses(&imported.losses)});
         let mut reports = json!({"source":report(&drawing)});
         for (format, bytes) in [
@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             };
             write(&root, file, &bytes)?;
             let outcome = read(&bytes, format == "dwg")?;
-            let returned = Ifcx.export_ifccad(&outcome.document)?;
+            let returned = Ifccad.export_ifccad(&outcome.document)?;
             validate_ifccad_document(&returned.drawing)?;
             let encoded = encode_ifccad_document(&returned.drawing)?;
             load_ifccad_bytes(encoded.bytes(), Default::default())?;
@@ -141,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if let Some(source) = args.get(1) {
         let bytes = std::fs::read(source)?;
         let outcome = read(&bytes, true)?;
-        let exported = Ifcx.export_ifccad(&outcome.document)?;
+        let exported = Ifccad.export_ifccad(&outcome.document)?;
         write(
             root,
             "sample-source-losses.json",
@@ -160,8 +160,8 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     Ok(())
 }
 
-#[cfg(not(feature = "ifcx"))]
+#[cfg(not(feature = "ifccad"))]
 fn main() {
-    eprintln!("enable feature ifcx");
+    eprintln!("enable feature ifccad");
     std::process::exit(1);
 }

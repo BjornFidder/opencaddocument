@@ -2,7 +2,7 @@ use opencaddocument::ifccad::*;
 use opencaddocument::{
     entities::{Insert, Line, MLine, Ray, XLine},
     tables::BlockRecord,
-    Document, EntityType, Format, Ifcx, Vector3,
+    Document, EntityType, Format, Ifccad, Vector3,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         assert!(losses.is_empty(), "{losses:?}");
         std::fs::write(directory.join(name), bytes)?;
     }
-    let mut drawing = Ifcx.export_ifccad(&source)?.drawing;
+    let mut drawing = Ifccad.export_ifccad(&source)?.drawing;
     drop(source);
     let mut blocked = Vec::new();
     for roots in std::iter::once(&drawing.model.entities)
@@ -129,12 +129,12 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
     let json = encode_ifccad_document(&drawing)?;
     let loaded = load_ifccad_bytes(json.bytes(), Default::default())?;
-    let (_, context) = Ifcx.import_ifccad_preserving(loaded.document())?;
+    let (_, context) = Ifccad.import_ifccad_preserving(loaded.document())?;
     assert_eq!(context.blocked_entities().count(), 8);
     std::fs::write(directory.join("gallery.ifccad"), json.bytes())?;
     let cbor = encode_ifccad_cbor_document(&drawing)?;
     let loaded = load_ifccad_cbor_bytes(cbor.bytes(), Default::default())?;
-    let (_, context) = Ifcx.import_ifccad_preserving(loaded.document())?;
+    let (_, context) = Ifccad.import_ifccad_preserving(loaded.document())?;
     assert_eq!(context.blocked_entities().count(), 8);
     std::fs::write(directory.join("gallery.ifccad.cbor"), cbor.bytes())?;
     Ok(())
@@ -203,7 +203,7 @@ fn verify_saved(
         count += 1;
     }
     assert_eq!(count, 8);
-    let (opened, context) = Ifcx.import_ifccad_preserving(saved)?;
+    let (opened, context) = Ifccad.import_ifccad_preserving(saved)?;
     assert_eq!(context.blocked_entities().count(), 8);
     assert_eq!(
         opened

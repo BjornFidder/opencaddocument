@@ -3,7 +3,7 @@
 mod dimension_cases;
 use ifccad::geometry_kernel::hatch::HatchBoundary2;
 use ifccad::{dimension::*, text::*, *};
-use opencaddocument::{Document, DwgReader, DwgWriter, DxfReader, DxfWriter, Ifcx};
+use opencaddocument::{Document, DwgReader, DwgWriter, DxfReader, DxfWriter, Ifccad};
 use std::{fs, io::Cursor, path::Path};
 
 fn key(id: u64) -> IfccadAnnotationContextKey {
@@ -421,7 +421,7 @@ fn main() {
         encode_ifccad_document(&native).unwrap().bytes(),
     )
     .unwrap();
-    let input = Ifcx.import_ifccad(&native).unwrap();
+    let input = Ifccad.import_ifccad(&native).unwrap();
     let mut notes = losses("native -> CAD", &input.losses);
     for (ext, bytes) in [
         ("dwg", DwgWriter::write_to_vec(&input.document).unwrap()),
@@ -432,7 +432,7 @@ fn main() {
     ] {
         fs::write(out.join(format!("gallery-input.{ext}")), &bytes).unwrap();
         let cad = cad_read(bytes, ext == "dwg");
-        let exported = Ifcx.export_ifccad(&cad).unwrap();
+        let exported = Ifccad.export_ifccad(&cad).unwrap();
         notes += &losses(&format!("{ext} -> native"), &exported.losses);
         let json = encode_ifccad_document(&exported.drawing).unwrap();
         let loaded = load_ifccad_bytes(json.bytes(), Default::default())
@@ -446,7 +446,7 @@ fn main() {
             cbor.bytes(),
         )
         .unwrap();
-        let imported = Ifcx.import_ifccad(&loaded).unwrap();
+        let imported = Ifccad.import_ifccad(&loaded).unwrap();
         notes += &losses(&format!("native from {ext} -> CAD"), &imported.losses);
         let bytes = if ext == "dwg" {
             DwgWriter::write_to_vec(&imported.document).unwrap()
@@ -455,7 +455,7 @@ fn main() {
         };
         fs::write(out.join(format!("gallery-roundtrip.{ext}")), &bytes).unwrap();
         let final_cad = cad_read(bytes, ext == "dwg");
-        let final_native = Ifcx.export_ifccad(&final_cad).unwrap();
+        let final_native = Ifccad.export_ifccad(&final_cad).unwrap();
         validate_ifccad_document(&final_native.drawing).unwrap();
         assert_eq!(
             annotation_signature(&loaded),

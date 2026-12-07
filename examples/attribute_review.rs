@@ -1,6 +1,6 @@
 //! One explicitly selected block-attribute review roundtrip; no corpus or measurement work.
 use ifccad::*;
-use opencaddocument::{Document, DwgReader, DwgWriter, DxfReader, DxfWriter, Ifcx};
+use opencaddocument::{Document, DwgReader, DwgWriter, DxfReader, DxfWriter, Ifccad};
 use serde_json::{json, Value};
 use std::{io::Cursor, path::Path};
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -56,14 +56,14 @@ fn main() -> Result<(), Error> {
         )
     } else {
         let (cad, reader) = read_cad(bytes, extension == "dwg")?;
-        let exported = Ifcx.export_ifccad(&cad)?;
+        let exported = Ifccad.export_ifccad(&cad)?;
         (exported.drawing, losses(&exported.losses), reader)
     };
     let encoded = encode_ifccad_document(&native)?;
     let native = load_ifccad_bytes(encoded.bytes(), Default::default())?.into_document();
     let cbor = encode_ifccad_cbor_document(&native)?;
     load_ifccad_cbor_bytes(cbor.bytes(), Default::default())?;
-    let converted = Ifcx.import_ifccad(&native)?;
+    let converted = Ifccad.import_ifccad(&native)?;
     let mut document = converted.document;
     document.version = opencaddocument::types::DxfVersion::AC1032;
     std::fs::create_dir_all(output)?;
@@ -97,7 +97,7 @@ fn main() -> Result<(), Error> {
         };
         std::fs::write(output.join(filename), &bytes)?;
         let (reopened, reader) = read_cad(bytes, format == "dwg")?;
-        let restored = Ifcx.export_ifccad(&reopened)?;
+        let restored = Ifccad.export_ifccad(&reopened)?;
         let strict = encode_ifccad_document(&restored.drawing)?;
         std::fs::write(
             output.join(format!("readback-{format}.ifcx")),

@@ -3,7 +3,7 @@ use ifccad::*;
 use opencaddocument::entities::{AttributeDefinition, AttributeEntity, Insert, Line, MText, Text};
 use opencaddocument::fields::NewField;
 use opencaddocument::tables::BlockRecord;
-use opencaddocument::{Document, EntityType, Ifcx, Vector3};
+use opencaddocument::{Document, EntityType, Ifccad, Vector3};
 pub fn gallery() -> Result<IfccadDocument, Box<dyn std::error::Error + Send + Sync>> {
     let mut d = Document::new();
     let mut b = BlockRecord::new("ATTR_REVIEW_DOOR");
@@ -146,7 +146,7 @@ pub fn gallery() -> Result<IfccadDocument, Box<dyn std::error::Error + Send + Sy
     ] {
         d.add_entity(EntityType::Text(Text::with_value(text, p).with_height(2.5)))?;
     }
-    let exported = Ifcx.export_ifccad(&d)?;
+    let exported = Ifccad.export_ifccad(&d)?;
     let mut n = exported.drawing;
     n.header.id = "block-attributes-gallery".into();
     n.annotation_scales = vec![

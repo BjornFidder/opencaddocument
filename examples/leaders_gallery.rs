@@ -6,7 +6,7 @@ use opencaddocument::entities::{
 use opencaddocument::ifccad::*;
 use opencaddocument::{
     tables, CheckedProxyGraphicRecord, CheckedProxyGraphics, Color, Document, DwgReader, DwgWriter,
-    DxfReader, DxfWriter, EntityType, Error, Ifcx, ProxyGraphicCommand, Vector3,
+    DxfReader, DxfWriter, EntityType, Error, Ifccad, ProxyGraphicCommand, Vector3,
 };
 use std::{io::Cursor, path::Path};
 
@@ -83,7 +83,7 @@ pub fn gallery() -> Result<IfccadDocument, Error> {
     root.connection_point = Vector3::new(45., 35., 0.);
     root.create_line(vec![Vector3::new(15., 15., 0.), Vector3::new(30., 35., 0.)]);
     document.add_entity(EntityType::MultiLeader(Box::new(block)))?;
-    let mut drawing = Ifcx.export_ifccad(&document)?.drawing;
+    let mut drawing = Ifccad.export_ifccad(&document)?.drawing;
     drawing.annotation_scales.push(IfccadAnnotationScale {
         id: IfccadAnnotationScaleId(50),
         name: "Leader review 1:50".into(),
@@ -169,7 +169,7 @@ fn save(drawing: &IfccadDocument, out: &Path, stem: &str) -> Result<serde_json::
     let cbor = encode_ifccad_cbor_document(drawing)?;
     load_ifccad_cbor_bytes(cbor.bytes(), Default::default())?;
     std::fs::write(out.join(format!("{stem}.ifccad.cbor")), cbor.bytes())?;
-    let imported = Ifcx.import_ifccad(drawing)?;
+    let imported = Ifccad.import_ifccad(drawing)?;
     let mut transports = Vec::new();
     for format in ["ascii", "binary", "dwg"] {
         let bytes = match format {
@@ -184,7 +184,7 @@ fn save(drawing: &IfccadDocument, out: &Path, stem: &str) -> Result<serde_json::
             )),
             &bytes,
         )?;
-        let returned = Ifcx.export_ifccad(&read(bytes, format)?)?;
+        let returned = Ifccad.export_ifccad(&read(bytes, format)?)?;
         let wire = encode_ifccad_document(&returned.drawing)?;
         load_ifccad_bytes(wire.bytes(), Default::default())?;
         std::fs::write(
@@ -254,7 +254,7 @@ fn main() -> Result<(), Error> {
                 "ascii"
             },
         )?;
-        let native = Ifcx.export_ifccad(&cad)?;
+        let native = Ifccad.export_ifccad(&cad)?;
         report["practice"] = save(&native.drawing, out, "sample_AC1032")?;
         report["practiceSource"] = source.into();
         report["practiceExportLosses"] =

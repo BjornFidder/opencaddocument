@@ -38,7 +38,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
         format.read(&bytes)?;
         std::fs::write(root.join("Refs").join(name), bytes)?;
     }
-    let native = Ifcx.export_ifccad(&source)?.drawing;
+    let native = Ifccad.export_ifccad(&source)?.drawing;
     let json = encode_ifccad_document(&native)?;
     load_ifccad_bytes(json.bytes(), Default::default())?;
     std::fs::write(root.join("Refs/Detail.ifccad"), json.bytes())?;
@@ -55,7 +55,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
         std::fs::write(root.join(name), bytes)?;
     }
-    let imported = Ifcx.import_ifccad(&drawing)?;
+    let imported = Ifccad.import_ifccad(&drawing)?;
     for (name, format) in [
         ("Gallery.dwg", &Dwg as &dyn Format),
         ("Gallery.dxf", &Dxf as &dyn Format),
@@ -63,7 +63,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let (bytes, losses) = format.write(&imported.document)?;
         assert!(losses.is_empty(), "{losses:?}");
         let (cad, _) = format.read(&bytes)?;
-        validate_ifccad_document(&Ifcx.export_ifccad(&cad)?.drawing)?;
+        validate_ifccad_document(&Ifccad.export_ifccad(&cad)?.drawing)?;
         std::fs::write(root.join(name), bytes)?;
     }
     println!("Review files: {}", root.display());

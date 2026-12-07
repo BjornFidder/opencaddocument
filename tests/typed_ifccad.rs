@@ -1,5 +1,5 @@
 //! The logical API shares conversion behavior with the IFCX file adapter.
-#![cfg(feature = "ifcx")]
+#![cfg(feature = "ifccad")]
 
 use std::collections::BTreeSet;
 
@@ -7,7 +7,7 @@ use opencaddocument::entities::{Line, Ray};
 use opencaddocument::ifccad::{self, IfccadEntity};
 use opencaddocument::objects::ObjectType;
 use opencaddocument::types::{Handle, Vector3};
-use opencaddocument::{Document, EntityType, Format, Ifcx};
+use opencaddocument::{Document, EntityType, Format, Ifccad};
 
 fn line_document() -> (Document, Handle) {
     let mut document = Document::new();
@@ -36,14 +36,14 @@ fn typed_import_matches_file_reader_for_fixtures() {
         let drawing = ifccad::load_ifccad_bytes(&bytes, Default::default())
             .unwrap()
             .into_document();
-        let typed = Ifcx.import_ifccad(&drawing).unwrap();
-        let (document, losses) = Ifcx.read(&bytes).unwrap();
+        let typed = Ifccad.import_ifccad(&drawing).unwrap();
+        let (document, losses) = Ifccad.read(&bytes).unwrap();
         assert_eq!(typed.losses, losses, "{}", path.display());
         saw_losses |= !losses.is_empty();
         // CAD storage order across different Paper owners may vary. Compare
         // the logical drawing, which retains each scope's entity order.
-        let typed_projection = Ifcx.export_ifccad(&typed.document).unwrap();
-        let mut file_projection = Ifcx.export_ifccad(&document).unwrap();
+        let typed_projection = Ifccad.export_ifccad(&typed.document).unwrap();
+        let mut file_projection = Ifccad.export_ifccad(&document).unwrap();
         file_projection
             .drawing
             .header
@@ -72,9 +72,9 @@ fn typed_export_matches_file_writer_and_strictly_reopens() {
         panic!("expected line");
     };
     line.thickness = 2.0;
-    let typed = Ifcx.export_ifccad(&document).unwrap();
+    let typed = Ifccad.export_ifccad(&document).unwrap();
     assert!(typed.losses.is_empty());
-    let imported = Ifcx.import_ifccad(&typed.drawing).unwrap();
+    let imported = Ifccad.import_ifccad(&typed.drawing).unwrap();
     let converted = imported
         .document
         .get_entity(imported.entity_handles[&typed.entity_ids[&handle]])
@@ -85,7 +85,7 @@ fn typed_export_matches_file_writer_and_strictly_reopens() {
     assert_eq!(line.start, Vector3::new(1.0, 2.0, 0.0));
     assert_eq!(line.end, Vector3::new(4.0, 5.0, 0.0));
     assert_eq!(line.thickness, 2.0);
-    let (bytes, losses) = Ifcx.write(&document).unwrap();
+    let (bytes, losses) = Ifccad.write(&document).unwrap();
     assert_eq!(typed.losses, losses);
     let mut file = ifccad::load_ifccad_bytes(&bytes, Default::default())
         .unwrap()
@@ -109,7 +109,7 @@ fn maps_identify_converted_entities_in_model_paper_and_blocks() {
     assert!(!drawing.model.entities.is_empty());
     assert!(drawing.paper_layouts.iter().any(|p| !p.entities.is_empty()));
     assert!(drawing.blocks.iter().any(|b| !b.entities.is_empty()));
-    let imported = Ifcx.import_ifccad(&drawing).unwrap();
+    let imported = Ifccad.import_ifccad(&drawing).unwrap();
     let mut expected = BTreeSet::new();
     let scopes = std::iter::once(&drawing.model.entities)
         .chain(drawing.paper_layouts.iter().map(|p| &p.entities))
@@ -171,8 +171,8 @@ fn maps_identify_converted_entities_in_model_paper_and_blocks() {
         }
     }
 
-    let exported = Ifcx.export_ifccad(&imported.document).unwrap();
-    let again = Ifcx.import_ifccad(&exported.drawing).unwrap();
+    let exported = Ifccad.export_ifccad(&imported.document).unwrap();
+    let again = Ifccad.import_ifccad(&exported.drawing).unwrap();
     for (handle, id) in &exported.entity_ids {
         let source = imported.document.get_entity(*handle).unwrap();
         let target = again.document.get_entity(again.entity_handles[id]).unwrap();
@@ -190,7 +190,7 @@ fn export_map_accounts_for_optional_ray_preservation() {
     let ray = document
         .add_entity(EntityType::Ray(Ray::new(Vector3::ZERO, Vector3::UNIT_X)))
         .unwrap();
-    let typed = Ifcx.export_ifccad(&document).unwrap();
+    let typed = Ifccad.export_ifccad(&document).unwrap();
     assert!(typed.entity_ids.contains_key(&line));
     if cfg!(feature = "mline-pilot") {
         assert!(typed.entity_ids.contains_key(&ray));
@@ -221,9 +221,9 @@ fn export_map_accounts_for_optional_ray_preservation() {
 
 #[test]
 fn import_rejects_invalid_logical_input() {
-    let mut drawing = Ifcx.export_ifccad(&Document::new()).unwrap().drawing;
+    let mut drawing = Ifccad.export_ifccad(&Document::new()).unwrap().drawing;
     drawing.length_unit = "invalid".into();
-    assert!(Ifcx.import_ifccad(&drawing).is_err());
+    assert!(Ifccad.import_ifccad(&drawing).is_err());
 }
 
 #[test]
@@ -233,5 +233,5 @@ fn export_rejects_invalid_logical_output() {
         panic!("expected line");
     };
     line.start.x = f64::NAN;
-    assert!(Ifcx.export_ifccad(&document).is_err());
+    assert!(Ifccad.export_ifccad(&document).is_err());
 }

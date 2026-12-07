@@ -710,11 +710,11 @@ fn middle_insert_roundtrips_dwg() {
     selection_v1_roundtrips_middle_insert(&Dwg);
 }
 
-#[cfg(feature = "ifcx")]
+#[cfg(feature = "ifccad")]
 #[test]
 fn reconstructs_into_a_real_logical_ifccad_import() {
     use opencaddocument::tables::Layer;
-    use opencaddocument::Ifcx;
+    use opencaddocument::Ifccad;
 
     let mut native = Document::new();
     let first = line(&mut native, 10.0);
@@ -726,8 +726,8 @@ fn reconstructs_into_a_real_logical_ifccad_import() {
     let second_common = native.get_entity_mut(second).unwrap().common_mut();
     second_common.layer = "Current".into();
     second_common.layer_handle = Some(h);
-    let exported = Ifcx.export_ifccad(&native).unwrap();
-    let imported = Ifcx.import_ifccad(&exported.drawing).unwrap();
+    let exported = Ifccad.export_ifccad(&native).unwrap();
+    let imported = Ifccad.import_ifccad(&exported.drawing).unwrap();
     let first = imported.entity_handles[&exported.entity_ids[&first]];
     let second = imported.entity_handles[&exported.entity_ids[&second]];
     let current = imported.document.layers.get("Current").unwrap().handle;

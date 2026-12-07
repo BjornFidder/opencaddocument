@@ -1,10 +1,10 @@
-#![cfg(feature = "ifcx")]
+#![cfg(feature = "ifccad")]
 
 use ifccad::{encode_ifccad_document, load_ifccad_bytes, IfccadPlotStyle, IfccadPlotStyleMode};
 use opencaddocument::{
     entities::Line,
     objects::{Layout, ObjectType, PlaceHolder},
-    Color, Document, Dwg, Dxf, DxfVersion, EntityType, Format, Ifcx,
+    Color, Document, Dwg, Dxf, DxfVersion, EntityType, Format, Ifccad,
 };
 
 fn paper_layout(document: &mut Document) -> &mut Layout {
@@ -78,7 +78,7 @@ fn plot_intent_survives_dxf_and_dwg_with_external_tables() {
         for codec in [&Dxf as &dyn Format, &Dwg] {
             let (bytes, _) = codec.write(&drawing).expect("write initial CAD");
             let (cad, _) = codec.read(&bytes).expect("read initial CAD");
-            let mut native = Ifcx.export_ifccad(&cad).expect("convert to IFCCAD").drawing;
+            let mut native = Ifccad.export_ifccad(&cad).expect("convert to IFCCAD").drawing;
             assert_eq!(native.plot_style_mode, mode, "{}", codec.name());
             let paper = &native.paper_layouts[0];
             let binding = native.plot_styles.layout_sources[&paper.id];
@@ -112,7 +112,7 @@ fn plot_intent_survives_dxf_and_dwg_with_external_tables() {
             let native = load_ifccad_bytes(bytes.bytes(), Default::default())
                 .expect("strictly read IFCCAD")
                 .into_document();
-            let converted = Ifcx.import_ifccad(&native).expect("convert back to CAD");
+            let converted = Ifccad.import_ifccad(&native).expect("convert back to CAD");
             assert!(
                 converted.losses.iter().any(|loss| {
                     loss.handle.is_some() && loss.message.contains("without its SHA-256")
@@ -141,7 +141,7 @@ fn plot_intent_survives_dxf_and_dwg_with_external_tables() {
                 }
             };
             assert_eq!(first_line_color, Some(expected_color));
-            let back = Ifcx
+            let back = Ifccad
                 .export_ifccad(&returned)
                 .expect("inspect final CAD")
                 .drawing;

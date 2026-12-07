@@ -7,8 +7,8 @@
 //! [`Placement`]).
 
 mod format;
-#[cfg(feature = "ifcx")]
-mod ifcx;
+#[cfg(feature = "ifccad")]
+mod ifccad_format;
 mod placement;
 mod read;
 #[cfg(feature = "selection")]
@@ -21,13 +21,22 @@ pub use selection::storage as selection_storage;
 pub use acadrust;
 pub use acadrust::*;
 pub use format::{snap, Dwg, Dxf, Error, Format, Loss};
-#[cfg(feature = "ifcx")]
-/// The IFCCAD model and IO library used by [`Ifcx`].
+#[cfg(feature = "ifccad")]
+/// The IFCCAD model and IO library used by [`Ifccad`].
 pub use ifccad;
 #[cfg(feature = "mline-pilot")]
-pub use ifcx::IfccadRoundtripContext;
-#[cfg(feature = "ifcx")]
-pub use ifcx::{IfccadExportOutcome, IfccadImportOutcome, Ifcx, SplineExchangeTarget};
+pub use ifccad_format::IfccadRoundtripContext;
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::{Ifccad, IfccadExportOutcome, IfccadImportOutcome, SplineExchangeTarget};
+/// The former name of [`Ifccad`].
+#[cfg(feature = "ifccad")]
+#[deprecated(note = "renamed to `Ifccad`")]
+pub type Ifcx = Ifccad;
+/// The former name of [`Ifccad`], as a value (`Ifcx.read(..)`).
+#[cfg(feature = "ifccad")]
+#[deprecated(note = "renamed to `Ifccad`")]
+#[allow(non_upper_case_globals)]
+pub const Ifcx: Ifccad = Ifccad;
 pub use placement::Placement;
 pub use read::{DwgReader, DxfReader};
 
@@ -127,17 +136,17 @@ impl From<acadrust::ReadOutcome> for ReadOutcome {
     }
 }
 
-#[cfg(feature = "ifcx")]
-pub use ifcx::dwg_external_source_content;
-#[cfg(feature = "ifcx")]
-pub use ifcx::dwg_xref_fingerprint_guid;
-#[cfg(feature = "ifcx")]
-pub use ifcx::dxf_external_source_content;
-#[cfg(feature = "ifcx")]
-pub use ifcx::external_source_cad_path;
-#[cfg(feature = "ifcx")]
-pub use ifcx::ifccad_external_source_content;
-#[cfg(feature = "ifcx")]
-pub use ifcx::validate_cad_external_sources;
-#[cfg(feature = "ifcx")]
-pub use ifcx::{external_source_location_from_cad_path, external_source_location_to_cad_path};
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::dwg_external_source_content;
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::dwg_xref_fingerprint_guid;
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::dxf_external_source_content;
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::external_source_cad_path;
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::ifccad_external_source_content;
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::validate_cad_external_sources;
+#[cfg(feature = "ifccad")]
+pub use ifccad_format::{external_source_location_from_cad_path, external_source_location_to_cad_path};

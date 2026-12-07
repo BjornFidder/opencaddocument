@@ -1,7 +1,7 @@
 #![cfg(feature = "mline-pilot")]
 use opencaddocument::{
     entities::{Line, MLine},
-    Document, EntityType, Format, Ifcx, Vector3,
+    Document, EntityType, Format, Ifccad, Vector3,
 };
 
 #[test]
@@ -41,7 +41,7 @@ fn paper_mlines_restore_and_retain_on_their_own_layouts() {
             )
             .unwrap();
     }
-    let mut drawing = Ifcx.export_ifccad(&source).unwrap().drawing;
+    let mut drawing = Ifccad.export_ifccad(&source).unwrap().drawing;
     let find_sheet = |drawing: &opencaddocument::ifccad::IfccadDocument, name| {
         drawing
             .paper_layouts
@@ -89,7 +89,7 @@ fn paper_mlines_restore_and_retain_on_their_own_layouts() {
         std::fs::write(dir.join("paper-mline-input.ifccad"), bytes.bytes()).unwrap();
     }
     let input = load_ifccad_bytes(bytes.bytes(), Default::default()).unwrap();
-    let (mut imported, mut context) = Ifcx.import_ifccad_preserving(input.document()).unwrap();
+    let (mut imported, mut context) = Ifccad.import_ifccad_preserving(input.document()).unwrap();
     let blocked: Vec<_> = context.blocked_entities().collect();
     assert_eq!(blocked.len(), 1);
     let (id, reason) = blocked[0];
@@ -117,7 +117,7 @@ fn paper_mlines_restore_and_retain_on_their_own_layouts() {
         panic!("missing native paper line");
     };
     line.start.y = 4.0;
-    let saved = Ifcx
+    let saved = Ifccad
         .export_ifccad_preserving(&imported.document, &mut context)
         .unwrap()
         .drawing;
@@ -138,7 +138,7 @@ fn paper_mlines_restore_and_retain_on_their_own_layouts() {
         let saved_envelope = saved.preservation.as_ref().unwrap();
         assert!(saved_envelope.records.contains(&b_record));
         assert!(saved_envelope.records.contains(&b_backing));
-        let (reopened, context) = Ifcx.import_ifccad_preserving(saved).unwrap();
+        let (reopened, context) = Ifccad.import_ifccad_preserving(saved).unwrap();
         assert_eq!(
             context
                 .blocked_entities()
@@ -200,7 +200,7 @@ fn nested_block_mlines_restore_and_retain_in_their_definition() {
             .unwrap();
     }
 
-    let mut drawing = Ifcx.export_ifccad(&source).unwrap().drawing;
+    let mut drawing = Ifccad.export_ifccad(&source).unwrap().drawing;
     let block_index = |drawing: &opencaddocument::ifccad::IfccadDocument, name| {
         drawing
             .blocks
@@ -259,7 +259,7 @@ fn nested_block_mlines_restore_and_retain_in_their_definition() {
         std::fs::write(dir.join("block-mline-input.ifccad"), input_bytes.bytes()).unwrap();
     }
     let input = load_ifccad_bytes(input_bytes.bytes(), Default::default()).unwrap();
-    let (mut imported, mut context) = Ifcx.import_ifccad_preserving(input.document()).unwrap();
+    let (mut imported, mut context) = Ifccad.import_ifccad_preserving(input.document()).unwrap();
     assert!(!imported.entity_handles.contains_key(&b.id));
     assert_eq!(
         context
@@ -276,7 +276,7 @@ fn nested_block_mlines_restore_and_retain_in_their_definition() {
         insert.rotation = std::f64::consts::FRAC_PI_3;
     };
     edit_insert(&mut imported.document, imported.entity_handles[&moved]);
-    let saved = Ifcx
+    let saved = Ifccad
         .export_ifccad_preserving(&imported.document, &mut context)
         .unwrap()
         .drawing;
@@ -297,7 +297,7 @@ fn nested_block_mlines_restore_and_retain_in_their_definition() {
         let envelope = saved.preservation.as_ref().unwrap();
         assert!(envelope.records.contains(&b_record));
         assert!(envelope.records.contains(&b_backing));
-        let (reopened, context) = Ifcx.import_ifccad_preserving(saved).unwrap();
+        let (reopened, context) = Ifccad.import_ifccad_preserving(saved).unwrap();
         assert_eq!(
             context
                 .blocked_entities()
@@ -352,20 +352,20 @@ fn mline_pilot_roundtrips_existing_ifccad_envelope() {
             Vector3::new(1.0, 1.0, 0.0),
         )))
         .unwrap();
-    let (bytes, losses) = Ifcx.write(&source).unwrap();
+    let (bytes, losses) = Ifccad.write(&source).unwrap();
     assert!(losses.is_empty(), "{losses:?}");
     let file = opencaddocument::ifccad::load_ifccad_bytes(&bytes, Default::default()).unwrap();
     let drawing = file.document();
     assert!(drawing.model.entities[0].as_opaque().is_some());
     assert_eq!(drawing.preservation.as_ref().unwrap().version, 2);
-    let out = Ifcx.import_ifccad(drawing).unwrap();
+    let out = Ifccad.import_ifccad(drawing).unwrap();
     assert!(out.losses.is_empty(), "{:?}", out.losses);
     assert!(matches!(
         out.document
             .get_entity(out.entity_handles[&drawing.model.entities[0].id()]),
         Some(EntityType::MLine(_))
     ));
-    let (reopened, _) = Ifcx.write(&out.document).unwrap();
+    let (reopened, _) = Ifccad.write(&out.document).unwrap();
     let file = opencaddocument::ifccad::load_ifccad_bytes(&reopened, Default::default()).unwrap();
     assert!(file.document().model.entities[0].as_opaque().is_some());
 }
@@ -440,8 +440,8 @@ fn shared_selection_restores_both_live_roots_with_one_style() {
         )))
         .unwrap();
     source.add_entity(EntityType::MLine(second)).unwrap();
-    let drawing = Ifcx.export_ifccad(&source).unwrap().drawing;
-    let opened = Ifcx.import_ifccad(&drawing).unwrap();
+    let drawing = Ifccad.export_ifccad(&source).unwrap().drawing;
+    let opened = Ifccad.import_ifccad(&drawing).unwrap();
     let style_handles: Vec<_> = opened
         .document
         .model_space_entities()
@@ -458,7 +458,7 @@ fn shared_selection_restores_both_live_roots_with_one_style() {
     assert!(
         matches!(opened.document.objects.get(&style_handles[0]), Some(ObjectType::MLineStyle(style)) if style.name == "Wall edges")
     );
-    let roundtrip = Ifcx.export_ifccad(&opened.document).unwrap().drawing;
+    let roundtrip = Ifccad.export_ifccad(&opened.document).unwrap().drawing;
     assert!(roundtrip.model.entities[0].as_opaque().is_some());
     assert!(roundtrip.model.entities[1].as_native().is_some());
     assert!(roundtrip.model.entities[2].as_opaque().is_some());
@@ -478,7 +478,7 @@ fn missing_style_dependency_is_diagnosed_and_retained() {
         .unwrap()
         .common()
         .handle;
-    let (bytes, losses) = Ifcx.write(&source).unwrap();
+    let (bytes, losses) = Ifccad.write(&source).unwrap();
     assert!(
         losses.iter().any(|loss| {
             loss.handle == Some(handle)
@@ -496,13 +496,13 @@ fn missing_style_dependency_is_diagnosed_and_retained() {
         IfccadPreservationDependencyCoverage::Unknown
     );
     let opaque_id = drawing.model.entities[0].id();
-    let (opened, mut context) = Ifcx.import_ifccad_preserving(drawing).unwrap();
+    let (opened, mut context) = Ifccad.import_ifccad_preserving(drawing).unwrap();
     assert!(context
         .blocked_entities()
         .any(|(id, reason)| { id == opaque_id && reason.contains("unresolved capture gap") }));
     assert!(!opened.entity_handles.contains_key(&opaque_id));
 
-    let saved = Ifcx
+    let saved = Ifccad
         .export_ifccad_preserving(&opened.document, &mut context)
         .unwrap();
     let bytes = encode_ifccad_document(&saved.drawing).unwrap();
@@ -511,7 +511,7 @@ fn missing_style_dependency_is_diagnosed_and_retained() {
         &reopened.document().preservation.as_ref().unwrap().records[1],
         record
     );
-    let (_, context) = Ifcx.import_ifccad_preserving(reopened.document()).unwrap();
+    let (_, context) = Ifccad.import_ifccad_preserving(reopened.document()).unwrap();
     assert_eq!(context.blocked_entities().next().unwrap().0, opaque_id);
 }
 
@@ -528,7 +528,7 @@ fn custom_mline_style_and_pattern_reopen_from_snapshot() {
         )))
         .unwrap();
 
-    let exported = Ifcx.export_ifccad(&source).unwrap();
+    let exported = Ifccad.export_ifccad(&source).unwrap();
     assert!(exported.losses.is_empty(), "{:?}", exported.losses);
     let mut drawing = exported.drawing;
     drawing
@@ -586,12 +586,12 @@ fn custom_mline_style_and_pattern_reopen_from_snapshot() {
             1
         );
     };
-    let imported = Ifcx.import_ifccad(file.document()).unwrap();
+    let imported = Ifccad.import_ifccad(file.document()).unwrap();
     assert!(imported.losses.is_empty(), "{:?}", imported.losses);
     check(&imported.document);
-    let (saved, losses) = Ifcx.write(&imported.document).unwrap();
+    let (saved, losses) = Ifccad.write(&imported.document).unwrap();
     assert!(losses.is_empty(), "{losses:?}");
-    let (reopened, losses) = Ifcx.read(&saved).unwrap();
+    let (reopened, losses) = Ifccad.read(&saved).unwrap();
     assert!(losses.is_empty(), "{losses:?}");
     check(&reopened);
 }
@@ -602,8 +602,8 @@ fn custom_mline_is_no_longer_blocked_by_qualified_circle() {
     source
         .add_entity(EntityType::Circle(opencaddocument::entities::Circle::new()))
         .unwrap();
-    let drawing = Ifcx.export_ifccad(&source).unwrap().drawing;
-    let (out, context) = Ifcx.import_ifccad_preserving(&drawing).unwrap();
+    let drawing = Ifccad.export_ifccad(&source).unwrap().drawing;
+    let (out, context) = Ifccad.import_ifccad_preserving(&drawing).unwrap();
     assert_eq!(context.blocked_entities().count(), 0);
     assert!(out
         .document
@@ -639,21 +639,21 @@ fn custom_mline_blocked_by_unqualified_entity_survives_edit_and_reopen() {
             ),
         ))
         .unwrap();
-    let (bytes, losses) = Ifcx.write(&source).unwrap();
+    let (bytes, losses) = Ifccad.write(&source).unwrap();
     assert!(losses.is_empty(), "{losses:?}");
     let file = load_ifccad_bytes(&bytes, Default::default()).unwrap();
     let original = file.document();
     let opaque = original.model.entities[0].as_opaque().unwrap();
     let circle_id = original.model.entities[1].id();
     let original_record = &original.preservation.as_ref().unwrap().records[1];
-    let (mut imported, mut context) = Ifcx.import_ifccad_preserving(original).unwrap();
+    let (mut imported, mut context) = Ifccad.import_ifccad_preserving(original).unwrap();
     let blocked: Vec<_> = context.blocked_entities().collect();
     assert_eq!(blocked.len(), 1);
     assert_eq!(blocked[0].0, opaque.id);
     assert!(blocked[0].1.contains("qualified name inventory"));
     assert!(!imported.entity_handles.contains_key(&opaque.id));
     assert!(
-        Ifcx.read(&bytes).is_err(),
+        Ifccad.read(&bytes).is_err(),
         "context-free open would lose the root"
     );
     let circle_handle = imported.entity_handles[&circle_id];
@@ -662,7 +662,7 @@ fn custom_mline_blocked_by_unqualified_entity_survives_edit_and_reopen() {
     };
     circle.radius = 4.0;
 
-    let saved = Ifcx
+    let saved = Ifccad
         .export_ifccad_preserving(&imported.document, &mut context)
         .unwrap();
     assert!(saved.losses.is_empty(), "{:?}", saved.losses);
@@ -674,7 +674,7 @@ fn custom_mline_blocked_by_unqualified_entity_survives_edit_and_reopen() {
         &drawing.preservation.as_ref().unwrap().records[1..],
         std::slice::from_ref(original_record)
     );
-    let (reopened, context) = Ifcx.import_ifccad_preserving(drawing).unwrap();
+    let (reopened, context) = Ifccad.import_ifccad_preserving(drawing).unwrap();
     assert_eq!(context.blocked_entities().count(), 1);
     assert!(matches!(
         reopened.document.get_entity(reopened.entity_handles[&drawing.model.entities[1].id()]),
@@ -697,9 +697,9 @@ fn custom_mline_blocked_by_unqualified_entity_survives_edit_and_reopen() {
             source_key: "source-pattern".into(),
             target: IfccadPreservationTarget::LinePattern(pattern_id),
         });
-    let (mut imported, mut context) = Ifcx.import_ifccad_preserving(&bound).unwrap();
+    let (mut imported, mut context) = Ifccad.import_ifccad_preserving(&bound).unwrap();
     assert_eq!(context.blocked_entities().count(), 1);
-    let saved = Ifcx
+    let saved = Ifccad
         .export_ifccad_preserving(&imported.document, &mut context)
         .unwrap()
         .drawing;
@@ -718,7 +718,7 @@ fn custom_mline_blocked_by_unqualified_entity_survives_edit_and_reopen() {
     let mut replacement = imported.document.line_types.remove("Wall dash").unwrap();
     replacement.handle = imported.document.allocate_handle();
     imported.document.line_types.add(replacement).unwrap();
-    let saved = Ifcx
+    let saved = Ifccad
         .export_ifccad_preserving(&imported.document, &mut context)
         .unwrap()
         .drawing;
@@ -740,7 +740,7 @@ fn rejects_other_preservation_before_an_edit_can_drop_it() {
             Vector3::new(15.0, 3.0, 0.0),
         ])))
         .unwrap();
-    let original = Ifcx.export_ifccad(&source).unwrap().drawing;
+    let original = Ifccad.export_ifccad(&source).unwrap().drawing;
     for detached in [false, true] {
         let mut drawing = original.clone();
         let envelope = drawing.preservation.as_mut().unwrap();
@@ -756,14 +756,14 @@ fn rejects_other_preservation_before_an_edit_can_drop_it() {
         }
         let bytes = encode_ifccad_document(&drawing).unwrap();
         let file = load_ifccad_bytes(bytes.bytes(), Default::default()).unwrap();
-        let Err(err) = Ifcx.import_ifccad_preserving(file.document()) else {
+        let Err(err) = Ifccad.import_ifccad_preserving(file.document()) else {
             panic!("editable import accepted an unsupported preservation record");
         };
         assert!(
             err.to_string().contains("unsupported preservation"),
             "{err}"
         );
-        assert!(Ifcx.read(bytes.bytes()).is_err());
+        assert!(Ifccad.read(bytes.bytes()).is_err());
     }
 }
 
@@ -809,7 +809,7 @@ fn blocked_mline_survives_live_edit_and_delete() {
             Vector3::new(1.0, 1.0, 0.0),
         )))
         .unwrap();
-    let mut drawing = Ifcx.export_ifccad(&source).unwrap().drawing;
+    let mut drawing = Ifccad.export_ifccad(&source).unwrap().drawing;
     let a = drawing.model.entities[0].id();
     let pattern = drawing
         .line_patterns
@@ -868,9 +868,9 @@ fn blocked_mline_survives_live_edit_and_delete() {
     }
     let file = load_ifccad_bytes(bytes.bytes(), Default::default()).unwrap();
     let drawing = file.document();
-    assert!(Ifcx.import_ifccad(drawing).is_err());
+    assert!(Ifccad.import_ifccad(drawing).is_err());
 
-    let (mut imported, mut context) = Ifcx.import_ifccad_preserving(drawing).unwrap();
+    let (mut imported, mut context) = Ifccad.import_ifccad_preserving(drawing).unwrap();
     let handle = imported.entity_handles[&a];
     assert!(!imported.entity_handles.contains_key(&b.id));
     let blocked: Vec<_> = context.blocked_entities().collect();
@@ -891,7 +891,7 @@ fn blocked_mline_survives_live_edit_and_delete() {
     };
     line.end = Vector3::new(9.0, 8.0, 0.0);
     let mut check = |document: &Document, live: bool| {
-        let result = Ifcx
+        let result = Ifccad
             .export_ifccad_preserving(document, &mut context)
             .unwrap();
         let bytes = encode_ifccad_document(&result.drawing).unwrap();
@@ -955,7 +955,7 @@ fn blocked_mline_survives_live_edit_and_delete() {
             .iter()
             .all(|pattern| pattern.id != missing));
         assert!(saved.id_counters.next_line_pattern_id > missing.0);
-        let (reopened, context) = Ifcx.import_ifccad_preserving(cbor_read.document()).unwrap();
+        let (reopened, context) = Ifccad.import_ifccad_preserving(cbor_read.document()).unwrap();
         assert_eq!(context.blocked_entities().count(), 1);
         let native = reopened.entity_handles[&drawing.model.entities[2].id()];
         assert!(

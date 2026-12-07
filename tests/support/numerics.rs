@@ -9,7 +9,7 @@ use ifccad::text::*;
 use ifccad::*;
 use opencaddocument::entities::Dimension;
 use opencaddocument::{
-    Document, DwgReader, DwgWriter, DxfReader, DxfWriter, EntityType, Format, Ifcx,
+    Document, DwgReader, DwgWriter, DxfReader, DxfWriter, EntityType, Format, Ifccad,
 };
 use serde_json::Value;
 
@@ -640,7 +640,7 @@ pub fn native_source(case: &SpatialCase) -> IfccadDocument {
 pub fn read_native(d: &IfccadDocument) -> Document {
     let bytes = encode_ifccad_document(d).unwrap();
     strict_native(bytes.bytes());
-    let (cad, losses) = Ifcx.read(bytes.bytes()).unwrap();
+    let (cad, losses) = Ifccad.read(bytes.bytes()).unwrap();
     assert_retained_or_empty(&losses);
     cad
 }
@@ -1288,7 +1288,7 @@ pub fn assert_three_cycles(case: &SpatialCase, route: Transport, cad_first: bool
             direction,
             &format!("{route:?} transport {cycle}"),
         );
-        let (bytes, losses) = Ifcx.write(&cad).unwrap();
+        let (bytes, losses) = Ifccad.write(&cad).unwrap();
         assert_retained_or_empty(&losses);
         let native = strict_native(&bytes);
         let observed = native_world(&native);
@@ -1303,7 +1303,7 @@ pub fn assert_three_cycles(case: &SpatialCase, route: Transport, cad_first: bool
         } else {
             first = Some(observed);
         }
-        let (back, losses) = Ifcx.read(&bytes).unwrap();
+        let (back, losses) = Ifccad.read(&bytes).unwrap();
         assert_retained_or_empty(&losses);
         cad = back;
         case.assert_world(

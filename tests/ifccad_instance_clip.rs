@@ -1,6 +1,6 @@
-#![cfg(feature = "ifcx")]
+#![cfg(feature = "ifccad")]
 use ifccad::*;
-use opencaddocument::{objects::ObjectType, Ifcx};
+use opencaddocument::{objects::ObjectType, Ifccad};
 use opencaddocument::{Document, DwgReader, DwgWriter, DxfReader, DxfWriter};
 use std::io::Cursor;
 
@@ -38,7 +38,7 @@ fn native_block_clip_reaches_owned_spatial_filter_and_exports() {
         }
     }
     assert!(owners > 0);
-    let imported = Ifcx.import_ifccad(&native).unwrap();
+    let imported = Ifccad.import_ifccad(&native).unwrap();
     let filters = imported
         .document
         .objects
@@ -46,7 +46,7 @@ fn native_block_clip_reaches_owned_spatial_filter_and_exports() {
         .filter(|v| matches!(v, ObjectType::SpatialFilter(_)))
         .count();
     assert_eq!(filters, owners);
-    let exported = Ifcx.export_ifccad(&imported.document).unwrap();
+    let exported = Ifccad.export_ifccad(&imported.document).unwrap();
     let clips: Vec<_> = exported
         .drawing
         .model
@@ -125,10 +125,10 @@ fn physical(document: &Document, dwg: bool) -> Document {
 #[test]
 fn xref_clip_survives_physical_dwg_and_dxf() {
     let native = xref_native();
-    let imported = Ifcx.import_ifccad(&native).unwrap();
+    let imported = Ifccad.import_ifccad(&native).unwrap();
     for dwg in [false, true] {
         let document = physical(&imported.document, dwg);
-        let exported = Ifcx.export_ifccad(&document).unwrap();
+        let exported = Ifccad.export_ifccad(&document).unwrap();
         assert_eq!(clips(&exported.drawing).len(), clips(&native).len());
         for value in clips(&exported.drawing) {
             assert_eq!(value.boundary, clip().boundary);
@@ -142,10 +142,10 @@ fn xref_clip_survives_physical_dwg_and_dxf() {
 fn frame_policy_maps_to_cad_header() {
     let mut native = xref_native();
     native.instance_clip_frame = IfccadClipFrameMode::Hidden;
-    let imported = Ifcx.import_ifccad(&native).unwrap();
+    let imported = Ifccad.import_ifccad(&native).unwrap();
     assert_eq!(imported.document.header.xclip_frame, 0);
     assert_eq!(
-        Ifcx.export_ifccad(&imported.document)
+        Ifccad.export_ifccad(&imported.document)
             .unwrap()
             .drawing
             .instance_clip_frame,
@@ -157,8 +157,8 @@ fn frame_policy_maps_to_cad_header() {
 #[test]
 fn unchanged_clip_retains_native_factors() {
     let native = xref_native();
-    let (imported, mut context) = Ifcx.import_ifccad_preserving(&native).unwrap();
-    let exported = Ifcx
+    let (imported, mut context) = Ifccad.import_ifccad_preserving(&native).unwrap();
+    let exported = Ifccad
         .export_ifccad_preserving(&imported.document, &mut context)
         .unwrap();
     assert_eq!(clips(&exported.drawing), clips(&native));
@@ -169,7 +169,7 @@ fn unchanged_clip_retains_native_factors() {
 fn edited_disabled_and_deleted_clip_win_over_retained_context() {
     for action in [0, 1, 2] {
         let native = xref_native();
-        let (mut imported, mut context) = Ifcx.import_ifccad_preserving(&native).unwrap();
+        let (mut imported, mut context) = Ifccad.import_ifccad_preserving(&native).unwrap();
         if action == 2 {
             let handle = imported
                 .document
@@ -200,7 +200,7 @@ fn edited_disabled_and_deleted_clip_win_over_retained_context() {
                 filter.display_enabled = false;
             }
         }
-        let exported = Ifcx
+        let exported = Ifccad
             .export_ifccad_preserving(&imported.document, &mut context)
             .unwrap();
         let clips = clips(&exported.drawing);
@@ -222,7 +222,7 @@ fn edited_disabled_and_deleted_clip_win_over_retained_context() {
 #[test]
 fn broken_filter_link_is_diagnosed_instead_of_exporting_unclipped() {
     let native = xref_native();
-    let mut imported = Ifcx.import_ifccad(&native).unwrap();
+    let mut imported = Ifccad.import_ifccad(&native).unwrap();
     let handle = imported
         .document
         .objects
@@ -230,7 +230,7 @@ fn broken_filter_link_is_diagnosed_instead_of_exporting_unclipped() {
         .find_map(|(h, o)| matches!(o, ObjectType::SpatialFilter(_)).then_some(*h))
         .unwrap();
     imported.document.objects.remove(&handle);
-    let exported = Ifcx.export_ifccad(&imported.document).unwrap();
+    let exported = Ifccad.export_ifccad(&imported.document).unwrap();
     assert!(exported
         .losses
         .iter()
@@ -240,7 +240,7 @@ fn broken_filter_link_is_diagnosed_instead_of_exporting_unclipped() {
 
 #[test]
 fn nondefault_clip_plane_survives_native_and_physical_exchange() {
-    let mut document = Ifcx.import_ifccad(&xref_native()).unwrap().document;
+    let mut document = Ifccad.import_ifccad(&xref_native()).unwrap().document;
     let filter = document
         .objects
         .values_mut()
@@ -259,7 +259,7 @@ fn nondefault_clip_plane_survives_native_and_physical_exchange() {
             [0., 0., 0., 1.],
         ],
     };
-    let native = Ifcx
+    let native = Ifccad
         .export_ifccad(&physical(&document, true))
         .unwrap()
         .drawing;
@@ -270,7 +270,7 @@ fn nondefault_clip_plane_survives_native_and_physical_exchange() {
             .unwrap(),
         [9., 20., 20.]
     );
-    let restored = Ifcx.import_ifccad(&native).unwrap().document;
+    let restored = Ifccad.import_ifccad(&native).unwrap().document;
     let restored = physical(&restored, false);
     let filter = restored
         .objects
@@ -305,7 +305,7 @@ fn inexact_rigid_z_conversion_is_diagnosed() {
             }
         }
     }
-    let imported = Ifcx.import_ifccad(&native).unwrap();
+    let imported = Ifccad.import_ifccad(&native).unwrap();
     assert!(imported
         .losses
         .iter()
@@ -314,7 +314,7 @@ fn inexact_rigid_z_conversion_is_diagnosed() {
 
 #[test]
 fn inconsistent_plane_metadata_is_not_silently_discarded() {
-    let mut document = Ifcx.import_ifccad(&xref_native()).unwrap().document;
+    let mut document = Ifccad.import_ifccad(&xref_native()).unwrap().document;
     let filter = document
         .objects
         .values_mut()
@@ -324,7 +324,7 @@ fn inconsistent_plane_metadata_is_not_silently_discarded() {
         })
         .unwrap();
     filter.origin.x = 42.; // K remains identity: the redundant tuple now disagrees.
-    let exported = Ifcx.export_ifccad(&document).unwrap();
+    let exported = Ifccad.export_ifccad(&document).unwrap();
     assert!(exported
         .losses
         .iter()
@@ -369,8 +369,8 @@ fn four_exact_factors_project_to_cad_and_retain_native_parameterization() {
             }
         }
     }
-    let (imported, mut context) = Ifcx.import_ifccad_preserving(&native).unwrap();
-    let exported = Ifcx.export_ifccad(&imported.document).unwrap();
+    let (imported, mut context) = Ifccad.import_ifccad_preserving(&native).unwrap();
+    let exported = Ifccad.export_ifccad(&imported.document).unwrap();
     assert_eq!(
         clips(&exported.drawing)[0]
             .placement
@@ -378,7 +378,7 @@ fn four_exact_factors_project_to_cad_and_retain_native_parameterization() {
             .unwrap(),
         [19., 1., 0.]
     );
-    let retained = Ifcx
+    let retained = Ifccad
         .export_ifccad_preserving(&imported.document, &mut context)
         .unwrap();
     assert_eq!(clips(&retained.drawing), clips(&native));
@@ -420,7 +420,7 @@ fn inverted_known_records_survive_physical_cad_with_clone_policy() {
             }
         }
     }
-    let imported = Ifcx.import_ifccad(&native).unwrap();
+    let imported = Ifccad.import_ifccad(&native).unwrap();
     for dwg in [false, true] {
         let document = physical(&imported.document, dwg);
         let record = document
@@ -435,7 +435,7 @@ fn inverted_known_records_survive_physical_cad_with_clone_policy() {
             record.cloning_flags,
             opencaddocument::objects::DictionaryCloningFlags::KeepExisting
         );
-        let exported = Ifcx.export_ifccad(&document).unwrap();
+        let exported = Ifccad.export_ifccad(&document).unwrap();
         assert_eq!(clips(&exported.drawing)[0].boundary, inverted().boundary);
     }
 }
@@ -454,8 +454,8 @@ fn independent_occurrences_keep_different_clips_on_one_source() {
             corners: [[0., 0.], [5., 4.]],
         });
     native.model.entities.push(entity);
-    let imported = Ifcx.import_ifccad(&native).unwrap();
-    let exported = Ifcx
+    let imported = Ifccad.import_ifccad(&native).unwrap();
+    let exported = Ifccad
         .export_ifccad(&physical(&imported.document, true))
         .unwrap();
     let mut outlines: Vec<_> = clips(&exported.drawing)
@@ -485,7 +485,7 @@ fn incomplete_known_record_is_diagnosed_instead_of_truncated() {
             }
         }
     }
-    let mut document = Ifcx.import_ifccad(&native).unwrap().document;
+    let mut document = Ifccad.import_ifccad(&native).unwrap().document;
     let record = document
         .objects
         .values_mut()
@@ -496,7 +496,7 @@ fn incomplete_known_record_is_diagnosed_instead_of_truncated() {
         .unwrap();
     record.entries_complete = false;
     record.raw_data = vec![255];
-    let exported = Ifcx.export_ifccad(&document).unwrap();
+    let exported = Ifccad.export_ifccad(&document).unwrap();
     assert!(exported
         .losses
         .iter()
