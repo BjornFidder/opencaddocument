@@ -352,7 +352,7 @@ fn generate(directory: &Path) -> Result<()> {
         std::fs::write(directory.join(name), format.write(&opened.document)?.0)?;
         verify_cad(&input, &directory.join(name))?;
     }
-    std::fs::write(directory.join("README.txt"), "Candidate review gallery: Model, Layout1, Sheet B and Inner nested in Outer. Each owner has translated A (classic IDs 17,0,23,31), reordered B (usable native LWPOLYLINE plus exact retained supplement) and native LINE. Outer placements: (58,10)/30 degrees and (60,10)/0 degrees. IFCCAD files retain B; DWG/DXF files are geometry previews and cannot retain its supplement. Modern DXF emits A as LWPOLYLINE by existing policy.\n")?;
+    std::fs::write(directory.join("README.txt"), "Candidate review gallery: Model, Layout1, Sheet B and Inner nested in Outer. Each owner has translated A (classic IDs 17,0,23,31), reordered B (usable native LWPOLYLINE plus exact retained supplement) and native LINE. Outer placements: (58,10)/30 degrees and (60,10)/0 degrees. IFCCAD files retain B; DWG/DXF files are geometry previews and cannot retain its supplement. The current codec retains restored A as classic POLYLINE in both DWG and modern DXF.\n")?;
     println!("gallery verified: four restored A, four retained B, current owners/placements and CAD previews");
     Ok(())
 }

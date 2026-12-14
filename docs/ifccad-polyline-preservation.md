@@ -69,9 +69,13 @@ again after a CAD edit. This differs from replaying old IDs onto native-derived
 geometry. Keep each context with its own drawing; context-free conversion cannot
 promise retention of blocked/unknown records.
 
-DWG can retain classic POLYLINE form. The existing modern DXF writer emits
-ordinary POLYLINE as LWPOLYLINE, preserving ordered vertex IDs and effective
-widths; this contribution does not override that policy. Explorer adoption and
+DWG retains classic POLYLINE form. The current modern DXF writer also retains
+POLYLINE/VERTEX/SEQEND for file-read/restored geometry, while newly authored
+ordinary polylines may still down-save to LWPOLYLINE. Physical tests compare
+effective widths and exact ordered vertex IDs. This contribution does not
+override that codec policy; its public development pin includes the classic
+VERTEX ID fix in [acadrust #1338](https://github.com/hakanaktt/acadrust/pull/1338)
+and must move to the official merge before integration. Explorer adoption and
 published-browser qualification follow separately from the adapter contribution.
 
 

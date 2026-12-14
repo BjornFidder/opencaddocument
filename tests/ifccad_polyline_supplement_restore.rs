@@ -803,17 +803,12 @@ fn restored_vertex_ids_survive_actual_dwg_and_modern_dxf() {
                     && matches!(e, EntityType::Polyline2D(_) | EntityType::LwPolyline(_))
             })
             .unwrap();
-        let ids = match root {
-            EntityType::Polyline2D(p) => {
-                assert_eq!(format.name(), "DWG");
-                p.vertices.iter().map(|v| v.id).collect::<Vec<_>>()
-            }
-            EntityType::LwPolyline(p) => {
-                assert_eq!(format.name(), "DXF");
-                p.vertices.iter().map(|v| v.vertex_id).collect::<Vec<_>>()
-            }
-            _ => panic!(),
+        // Restored children have real CAD identities, so the current codec
+        // retains classic form in both DWG and modern DXF.
+        let EntityType::Polyline2D(polyline) = root else {
+            panic!("{} must retain restored classic POLYLINE", format.name());
         };
+        let ids = polyline.vertices.iter().map(|v| v.id).collect::<Vec<_>>();
         assert_eq!(ids, [17, 0, 23, 31]);
         assert!(matches!(
             opened
