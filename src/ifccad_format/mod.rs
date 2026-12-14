@@ -160,6 +160,8 @@ const UNITS: [&str; 25] = [
 pub struct Ifccad;
 
 #[cfg(feature = "mline-pilot")]
+mod polyline_supplement;
+#[cfg(feature = "mline-pilot")]
 mod selection_preservation;
 #[cfg(feature = "mline-pilot")]
 pub use selection_preservation::IfccadRoundtripContext;
@@ -483,9 +485,11 @@ impl Ifccad {
             &names,
             &mut handles,
             &mut losses,
-            context,
+            context.as_deref_mut(),
             &sheets,
         )?;
+        #[cfg(feature = "mline-pilot")]
+        polyline_supplement::restore(drawing, &mut document, &handles, &mut losses, context)?;
         plot_styles::assignments_in(drawing, &mut document, &names, &handles, &mut losses)?;
         Ok(IfccadImportOutcome {
             document,
@@ -1101,6 +1105,10 @@ impl Writer<'_> {
                 self.hatch_sources.insert(id, sources);
             }
         }
+        #[cfg(feature = "mline-pilot")]
+        if matches!(entity, EntityType::Polyline2D(_)) {
+            polyline_supplement::capture(self, entity, id, &kind)?;
+        }
         Ok(Some(IfccadEntity::Native(IfccadNativeEntity {
             id,
             visible: !common.invisible,
@@ -1264,44 +1272,7 @@ impl Writer<'_> {
                     },
                 }
             }
-            EntityType::LwPolyline(polyline) => {
-                let vertex_widths = polyline
-                    .vertices
-                    .iter()
-                    .any(|vertex| vertex.start_width != 0.0 || vertex.end_width != 0.0);
-                IfccadEntityKind::PlanarPolyline {
-                    widths: match vertex_widths {
-                        true => IfccadPlanarPolylineWidths::PerVertex {
-                            widths: polyline
-                                .vertices
-                                .iter()
-                                .map(|vertex| [vertex.start_width, vertex.end_width])
-                                .collect(),
-                        },
-                        false => IfccadPlanarPolylineWidths::Constant {
-                            width: polyline.constant_width,
-                        },
-                    },
-                    vertices: polyline
-                        .vertices
-                        .iter()
-                        .map(|vertex| [vertex.location.x, vertex.location.y])
-                        .collect(),
-                    bulges: polyline
-                        .vertices
-                        .iter()
-                        .map(|vertex| vertex.bulge)
-                        .collect(),
-                    closed: polyline.is_closed,
-                    placement: placement_out(
-                        Vector3::new(0.0, 0.0, polyline.elevation),
-                        unit_direction(polyline.normal)?,
-                        0.0,
-                    ),
-                    line_pattern_generation: generation(polyline.plinegen),
-                    thickness: polyline.thickness,
-                }
-            }
+            EntityType::LwPolyline(polyline) => lw_polyline_kind(polyline)?,
             EntityType::Polyline2D(polyline) => {
                 if polyline.flags.bits() & !129 != 0
                     || polyline.smooth_surface as i32 != 0
@@ -1315,36 +1286,14 @@ impl Writer<'_> {
                     return Ok(None);
                 }
                 self.losses.retained.push(Loss {handle:Some(polyline.common.handle),message:
-                    "classic POLYLINE mapped to PlanarPolyline; effective vertex widths retained; original default/override presence is unavailable or unassessed in the codec model; CAD return uses LWPOLYLINE".into()});
-                if polyline.vertices.iter().any(|v| v.id != 0) {
+                    if cfg!(feature = "mline-pilot") {"classic POLYLINE source form and vertex IDs use a guarded supplement; original default/override presence remains unavailable".into()} else {"classic POLYLINE mapped to PlanarPolyline; original default/override presence is unavailable or unassessed in the codec model; direct CAD return uses LWPOLYLINE".into()}});
+                if !cfg!(feature = "mline-pilot") && polyline.vertices.iter().any(|v| v.id != 0) {
                     self.losses.retained.push(Loss {
                         handle: Some(polyline.common.handle),
                         message: "classic POLYLINE vertex identifiers are not retained".into(),
                     });
                 }
-                IfccadEntityKind::PlanarPolyline {
-                    widths: IfccadPlanarPolylineWidths::PerVertex {
-                        widths: polyline
-                            .vertices
-                            .iter()
-                            .map(|v| [v.start_width, v.end_width])
-                            .collect(),
-                    },
-                    vertices: polyline
-                        .vertices
-                        .iter()
-                        .map(|v| [v.location.x, v.location.y])
-                        .collect(),
-                    bulges: polyline.vertices.iter().map(|v| v.bulge).collect(),
-                    closed: polyline.is_closed(),
-                    placement: placement_out(
-                        Vector3::new(0., 0., polyline.elevation),
-                        unit_direction(polyline.normal)?,
-                        0.,
-                    ),
-                    thickness: polyline.thickness,
-                    line_pattern_generation: generation(polyline.flags.bits() & 128 != 0),
-                }
+                classic_polyline_kind(polyline)?
             }
             EntityType::Polyline3D(polyline) => {
                 if polyline.flags.spline_fit {
@@ -2187,6 +2136,73 @@ fn point_placement(origin: Vector3, normal: Vector3, angle: f64) -> IfccadPlacem
     let mut p = placement_out(Vector3::ZERO, normal, angle);
     p.origin = array(origin);
     p
+}
+
+fn lw_polyline_kind(polyline: &LwPolyline) -> Result<IfccadEntityKind, Error> {
+    let vertex_widths = polyline
+        .vertices
+        .iter()
+        .any(|vertex| vertex.start_width != 0.0 || vertex.end_width != 0.0);
+    Ok(IfccadEntityKind::PlanarPolyline {
+        widths: match vertex_widths {
+            true => IfccadPlanarPolylineWidths::PerVertex {
+                widths: polyline
+                    .vertices
+                    .iter()
+                    .map(|vertex| [vertex.start_width, vertex.end_width])
+                    .collect(),
+            },
+            false => IfccadPlanarPolylineWidths::Constant {
+                width: polyline.constant_width,
+            },
+        },
+        vertices: polyline
+            .vertices
+            .iter()
+            .map(|vertex| [vertex.location.x, vertex.location.y])
+            .collect(),
+        bulges: polyline
+            .vertices
+            .iter()
+            .map(|vertex| vertex.bulge)
+            .collect(),
+        closed: polyline.is_closed,
+        placement: placement_out(
+            Vector3::new(0.0, 0.0, polyline.elevation),
+            unit_direction(polyline.normal)?,
+            0.0,
+        ),
+        line_pattern_generation: generation(polyline.plinegen),
+        thickness: polyline.thickness,
+    })
+}
+
+fn classic_polyline_kind(
+    polyline: &acadrust::entities::Polyline2D,
+) -> Result<IfccadEntityKind, Error> {
+    Ok(IfccadEntityKind::PlanarPolyline {
+        widths: IfccadPlanarPolylineWidths::PerVertex {
+            widths: polyline
+                .vertices
+                .iter()
+                .map(|v| [v.start_width, v.end_width])
+                .collect(),
+        },
+        vertices: polyline
+            .vertices
+            .iter()
+            .map(|v| [v.location.x, v.location.y])
+            .collect(),
+        bulges: polyline.vertices.iter().map(|v| v.bulge).collect(),
+        closed: polyline.is_closed(),
+        placement: placement_out(
+            Vector3::new(0., 0., polyline.elevation),
+            unit_direction(polyline.normal)?,
+            0.,
+        ),
+        thickness: polyline.thickness,
+        line_pattern_generation: generation(polyline.flags.bits() & 128 != 0),
+    })
 }
 
 #[cfg(test)]

@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, HashMap};
 /// CAD handles inside it refer to that session and are rebuilt on reopen.
 #[derive(Clone, Debug)]
 pub struct IfccadRoundtripContext {
+    pub(in crate::ifccad_format) polyline_supplements:
+        crate::ifccad_format::polyline_supplement::State,
     instance_clips: HashMap<Handle, crate::ifccad_format::instance_clip::Snapshot>,
     file_sources: crate::ifccad_format::file_sources::State,
     external_source_definition_names: HashMap<Handle, String>,
@@ -155,6 +157,7 @@ fn exported_pattern(writer: &Writer<'_>, handle: Handle) -> Option<IfccadLinePat
 impl IfccadRoundtripContext {
     pub(in crate::ifccad_format) fn new(drawing: &IfccadDocument) -> Self {
         Self {
+            polyline_supplements: Default::default(),
             instance_clips: HashMap::new(),
             file_sources: crate::ifccad_format::file_sources::State::new(drawing),
             external_source_definition_names: HashMap::new(),
@@ -365,6 +368,12 @@ impl IfccadRoundtripContext {
             .remember(drawing, names, document, handles)
     }
 
+    /// Whether ordinary CAD save would omit source data held by this session.
+    /// Call with the current document so deletion and kind changes are visible.
+    pub fn requires_ifccad_preservation(&self, document: &Document) -> bool {
+        !self.blocked.is_empty() || self.polyline_supplements.requires_preserving_save(document)
+    }
+
     /// IFCCAD identities and diagnostic reasons for live roots without CAD geometry.
     pub fn blocked_entities(&self) -> impl Iterator<Item = (u64, &str)> {
         self.blocked
@@ -517,6 +526,8 @@ impl IfccadRoundtripContext {
 
     pub(in crate::ifccad_format) fn remember_export(&mut self, saved: SavedIdentities) {
         self.ifc_identities.remember_saved(saved.ifc_identities);
+        self.polyline_supplements
+            .remember(saved.polyline_supplements);
         self.file_sources = saved.file_sources;
         self.counters = saved.counters;
         self.external_sources.extend(saved.external_sources);
@@ -531,6 +542,7 @@ impl IfccadRoundtripContext {
     }
 
     pub(in crate::ifccad_format) fn emit(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+        self.polyline_supplements.emit(writer)?;
         for item in &self.blocked {
             let mut opaque = item.opaque.clone();
             let mut record = item.record.clone();
@@ -609,6 +621,7 @@ impl IfccadRoundtripContext {
 }
 
 pub(in crate::ifccad_format) struct SavedIdentities {
+    polyline_supplements: crate::ifccad_format::polyline_supplement::State,
     file_sources: crate::ifccad_format::file_sources::State,
     external_source_history: HashMap<(Handle, String), ifccad::IfccadExternalSource>,
     external_sources: HashMap<Handle, ifccad::IfccadExternalSource>,
@@ -663,6 +676,9 @@ impl SavedIdentities {
             ifc_identities: crate::ifccad_format::ifc_xref::NativeIdentities::capture(
                 &writer.drawing,
                 writer.ifc_xrefs.clone(),
+            ),
+            polyline_supplements: crate::ifccad_format::polyline_supplement::State::from_writer(
+                writer,
             ),
             file_sources: writer.file_sources.clone(),
             external_source_history: writer

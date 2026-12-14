@@ -39,6 +39,13 @@ historical capture. The core can transport unknown provider shapes. Editable
 import covers supported MLINE, RAY and XLINE roots in ModelSpace, PaperSpace and local block
 definitions.
 
+Before a CAD destination or recovery snapshot that omits the context, consult
+`context.requires_ifccad_preservation(&current_document)`. The narrower
+`blocked_entities()` iterator describes roots without geometry. It does not
+include [blocked polyline supplements](ifccad-polyline-preservation.md), which
+can retain usable native geometry while their original source metadata still
+needs an IFCCAD save.
+
 
 ## Typed selection profile
 

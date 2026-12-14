@@ -4,7 +4,7 @@ use super::{DocumentSelection, RequirementDisposition};
 
 mod frame;
 mod model;
-mod strict;
+pub(crate) mod strict;
 mod validate;
 mod wire;
 
@@ -98,4 +98,9 @@ pub(crate) fn decode_versioned(bytes: &[u8]) -> Result<(u16, DocumentSelection)>
     let selection = wire::read(body, version)?;
     validate::selection(&selection, version)?;
     Ok((version as u16, selection))
+}
+
+#[cfg(feature = "mline-pilot")]
+pub(crate) fn supplement_budget(payload: &[u8], baseline: &[u8]) -> Result<()> {
+    frame::supplement_budget(payload, baseline)
 }

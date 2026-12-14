@@ -215,7 +215,7 @@ pub(super) fn capture_group(
     Ok(output)
 }
 
-fn empty_preservation() -> ifccad::IfccadPreservation {
+pub(super) fn empty_preservation() -> ifccad::IfccadPreservation {
     ifccad::IfccadPreservation {
         version: 2,
         sources: Vec::new(),
@@ -262,8 +262,23 @@ pub(super) fn check_preservation_scope(drawing: &IfccadDocument) -> Result<(), E
         }
     }
     let mut used_sources = HashSet::new();
+    let mut supplement_targets = HashSet::new();
     for record in &envelope.records {
-        let supported = if live_records.contains_key(&record.id) {
+        let source = envelope
+            .sources
+            .iter()
+            .find(|s| s.id == record.source_id)
+            .ok_or_else(|| error("missing preservation source"))?;
+        let supported = if super::polyline_supplement::is_source(source) {
+            if let Some(target) = super::polyline_supplement::check(record, source)? {
+                if !supplement_targets.insert(target) {
+                    return Err(error(
+                        "multiple known polyline supplements claim one target",
+                    ));
+                }
+            }
+            true
+        } else if live_records.contains_key(&record.id) {
             record.storage_backing.is_some()
                 && record.conditions.is_empty()
                 && record.representation == ifccad::IfccadPreservationRepresentation::CodecTyped
@@ -298,10 +313,10 @@ pub(super) fn check_preservation_scope(drawing: &IfccadDocument) -> Result<(), E
     }
     for source in &envelope.sources {
         if source.provider != PROVIDER
-            || !matches!(
+            || !(matches!(
                 source.provider_revision.as_str(),
                 "mline-selection-1" | "typed-selection-1"
-            )
+            ) || super::polyline_supplement::is_source(source))
             || !used_sources.contains(source.id.as_str())
         {
             return Err(error(format!(
