@@ -246,7 +246,7 @@ fn geometry_structure_boundaries_and_large_finite_direction() {
 }
 
 fn gallery_cases() -> Vec<(&'static str, EntityType)> {
-    use opencaddocument::entities::{Line, MLine, Spline};
+    use opencaddocument::entities::{Line, MLine, Polyline2D, Spline, Vertex2D};
     let mut cases = support::leaf_cases();
     cases.push((
         "LINE",
@@ -270,6 +270,22 @@ fn gallery_cases() -> Vec<(&'static str, EntityType)> {
             Vector3::new(15.0, 0.0, 0.0),
         ])),
     ));
+    let mut classic = Polyline2D::new();
+    classic.elevation = 5.0;
+    classic.start_width = 2.0;
+    classic.end_width = 3.0;
+    classic.thickness = -2.0;
+    classic.vertices = vec![
+        Vertex2D::new(Vector3::new(0.0, 0.0, 0.0)),
+        Vertex2D::new(Vector3::new(12.0, 0.0, 0.0)),
+        Vertex2D::new(Vector3::new(12.0, 7.0, 0.0)),
+    ];
+    classic.vertices[0].id = 17;
+    classic.vertices[1].id = 23;
+    classic.vertices[1].bulge = 0.5;
+    classic.vertices[1].start_width = 1.0;
+    classic.vertices[1].end_width = 2.0;
+    cases.push(("CLASSIC_POLYLINE", EntityType::Polyline2D(classic)));
     cases
 }
 fn add_definition(doc: &mut Document, name: &str) -> opencaddocument::Handle {
@@ -308,7 +324,7 @@ fn point(v: Vector3, w: Vector3) {
     numeric(v.y, w.y);
     numeric(v.z, w.z);
 }
-fn geometry_oracle(expected: &EntityType, actual: &EntityType) {
+fn geometry_oracle(expected: &EntityType, actual: &EntityType, extension: &str) {
     match (expected, actual) {
         (EntityType::Point(a), EntityType::Point(b)) => {
             point(a.location, b.location);
@@ -334,6 +350,86 @@ fn geometry_oracle(expected: &EntityType, actual: &EntityType) {
             numeric(a.minor_axis_ratio, b.minor_axis_ratio);
             numeric(a.start_parameter, b.start_parameter);
             numeric(a.end_parameter, b.end_parameter);
+        }
+        (EntityType::Polyline2D(a), EntityType::Polyline2D(b)) => {
+            assert_eq!(a.vertices.len(), b.vertices.len());
+            assert_eq!(a.flags, b.flags);
+            point(a.normal, b.normal);
+            numeric(a.elevation, b.elevation);
+            numeric(a.thickness, b.thickness);
+            if extension == "dwg" {
+                numeric(a.start_width, b.start_width);
+                numeric(a.end_width, b.end_width);
+            }
+            for (v, w) in a.vertices.iter().zip(&b.vertices) {
+                point(v.location, w.location);
+                numeric(v.bulge, w.bulge);
+                if extension == "dwg" {
+                    numeric(v.start_width, w.start_width);
+                    numeric(v.end_width, w.end_width);
+                } else {
+                    // Classic DXF readback materializes inherited widths into
+                    // VERTEX records. Compare effective geometry, while DWG
+                    // above still verifies the parent/vertex field split.
+                    numeric(
+                        if v.start_width == 0.0 {
+                            a.start_width
+                        } else {
+                            v.start_width
+                        },
+                        if w.start_width == 0.0 {
+                            b.start_width
+                        } else {
+                            w.start_width
+                        },
+                    );
+                    numeric(
+                        if v.end_width == 0.0 {
+                            a.end_width
+                        } else {
+                            v.end_width
+                        },
+                        if w.end_width == 0.0 {
+                            b.end_width
+                        } else {
+                            w.end_width
+                        },
+                    );
+                }
+                assert_eq!(v.id, w.id);
+            }
+        }
+        // Newly authored ordinary geometry can down-save to LWPOLYLINE;
+        // file-read/reconstructed classic geometry retains POLYLINE form.
+        (EntityType::Polyline2D(a), EntityType::LwPolyline(b)) => {
+            assert_eq!(a.vertices.len(), b.vertices.len());
+            assert_eq!(a.flags.is_closed(), b.is_closed);
+            assert_eq!(a.flags.bits() & 128 != 0, b.plinegen);
+            numeric(a.elevation, b.elevation);
+            numeric(a.thickness, b.thickness);
+            point(a.normal, b.normal);
+            for (v, w) in a.vertices.iter().zip(&b.vertices) {
+                numeric(v.location.x, w.location.x);
+                numeric(v.location.y, w.location.y);
+                numeric(v.bulge, w.bulge);
+                numeric(
+                    if v.start_width == 0.0 {
+                        a.start_width
+                    } else {
+                        v.start_width
+                    },
+                    w.start_width,
+                );
+                numeric(
+                    if v.end_width == 0.0 {
+                        a.end_width
+                    } else {
+                        v.end_width
+                    },
+                    w.end_width,
+                );
+                assert_eq!(v.id, w.vertex_id);
+            }
         }
         (EntityType::LwPolyline(a), EntityType::LwPolyline(b)) => {
             assert_eq!(a.vertices.len(), b.vertices.len());
@@ -469,13 +565,17 @@ fn mixed_gallery(format: &dyn opencaddocument::Format, extension: &str) {
         .unwrap()
         .selection;
     let bytes = opencaddocument::selection_storage::encode(&selection).unwrap();
+    let (direct_bytes, losses) = format.write(&source).unwrap();
+    assert!(losses.is_empty(), "{losses:?}");
+    let (direct, losses) = format.read(&direct_bytes).unwrap();
+    assert!(losses.is_empty(), "{losses:?}");
     drop(source);
     let selection = opencaddocument::selection_storage::decode(&bytes).unwrap();
     let EntityType::Insert(moving) = target.get_entity_mut(placements[0]).unwrap() else {
         panic!()
     };
-    moving.insert_point = Vector3::new(35.0, -15.0, 4.0);
-    moving.rotation = std::f64::consts::FRAC_PI_3;
+    moving.insert_point = Vector3::new(58.0, 10.0, 0.0);
+    moving.rotation = std::f64::consts::FRAC_PI_6;
     let baseline = target.clone();
     let style = selection
         .records()
@@ -572,11 +672,46 @@ fn mixed_gallery(format: &dyn opencaddocument::Format, extension: &str) {
         let mut expected_order = handles.clone();
         expected_order.push(anchors[index]);
         assert_eq!(actual, expected_order);
-        for ((_, expected), handle) in gallery_cases().iter().zip(handles) {
+        for (case_index, ((_, expected), handle)) in gallery_cases().iter().zip(handles).enumerate()
+        {
             let actual = reopened.get_entity(*handle).unwrap();
             assert_eq!(actual.common().owner_handle, owner);
             assert_eq!(actual.common().layer, "0");
-            geometry_oracle(expected, actual);
+            geometry_oracle(expected, actual, extension);
+            if matches!(expected, EntityType::Polyline2D(_)) {
+                let direct_value = direct.get_entity(groups[index][case_index]).unwrap();
+                // Direct authored vertices have null child handles and can
+                // down-save to LWPOLYLINE. Reconstruction assigns owned child
+                // identities, so the codec retains its classic form. Compare
+                // both to the same independent expected geometry and IDs.
+                geometry_oracle(expected, direct_value, extension);
+                assert!(matches!(actual, EntityType::Polyline2D(_)));
+            }
+            if let EntityType::Polyline2D(value) = actual {
+                let children: Vec<_> = value
+                    .vertices
+                    .iter()
+                    .map(|v| v.handle)
+                    .chain(value.seqend_handle)
+                    .collect();
+                assert_eq!(children.len(), value.vertices.len() + 1);
+                assert_eq!(
+                    children
+                        .iter()
+                        .copied()
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len(),
+                    children.len()
+                );
+                assert!(children.iter().all(|h| !h.is_null() && h != handle));
+                let members = &reopened
+                    .block_records
+                    .iter()
+                    .find(|b| b.handle == owner)
+                    .unwrap()
+                    .entity_handles;
+                assert!(children.iter().all(|h| !members.contains(h)));
+            }
         }
     }
     let current = reopened
@@ -589,8 +724,8 @@ fn mixed_gallery(format: &dyn opencaddocument::Format, extension: &str) {
     assert_eq!(current.len(), 2);
     assert!(current
         .iter()
-        .any(|(p, r)| *p == Vector3::new(35.0, -15.0, 4.0)
-            && (*r - std::f64::consts::FRAC_PI_3).abs() < 1e-12));
+        .any(|(p, r)| *p == Vector3::new(58.0, 10.0, 0.0)
+            && (*r - std::f64::consts::FRAC_PI_6).abs() < 1e-12));
     assert!(current
         .iter()
         .any(|(p, r)| *p == Vector3::new(60.0, 10.0, 0.0) && *r == 0.0));
