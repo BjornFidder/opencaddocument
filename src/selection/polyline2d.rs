@@ -82,7 +82,7 @@ fn valid(value: &Polyline2D) -> bool {
         })
 }
 
-pub(super) fn prepare(
+pub(crate) fn prepare(
     value: &Polyline2D,
     placement: super::SelectionPlacement,
 ) -> Result<Polyline2D, &'static str> {

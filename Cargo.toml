@@ -70,3 +70,7 @@ required-features = ["ifccad", "mline-pilot"]
 [[example]]
 name = "ifc_xref_review"
 required-features = ["ifccad"]
+
+[[example]]
+name = "polyline_preservation_gallery"
+required-features = ["serde", "mline-pilot"]

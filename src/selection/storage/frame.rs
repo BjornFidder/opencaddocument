@@ -102,11 +102,15 @@ pub(super) fn body(bytes: &[u8]) -> Result<(Version, &[u8])> {
 }
 
 fn preflight(body: &[u8], version: Version) -> Result<()> {
+    scan_budget(body, version >= Version::V4, VALUE_LIMIT).map(|_| ())
+}
+
+fn scan_budget(body: &[u8], floats: bool, remaining_values: usize) -> Result<usize> {
     let mut scan = Scanner {
         input: body,
         pos: 0,
-        remaining_values: VALUE_LIMIT,
-        floats: version >= Version::V4,
+        remaining_values,
+        floats,
     };
     scan.value(0, false)?;
     if scan.pos != body.len() {
@@ -116,6 +120,32 @@ fn preflight(body: &[u8], version: Version) -> Result<()> {
             "second value in selection body",
         ));
     }
+    Ok(scan.remaining_values)
+}
+
+#[cfg(feature = "mline-pilot")]
+pub(super) fn supplement_budget(payload: &[u8], baseline: &[u8]) -> Result<()> {
+    let (version, bytes) = body(payload)?;
+    if version != Version::V5 {
+        return Err(error(
+            Kind::InvalidBody,
+            8,
+            "supplement requires V5 selection",
+        ));
+    }
+    if payload
+        .len()
+        .checked_add(baseline.len())
+        .is_none_or(|n| n > BODY_LIMIT)
+    {
+        return Err(error(
+            Kind::LimitExceeded,
+            0,
+            "combined supplement byte budget exceeded",
+        ));
+    }
+    let remaining = scan_budget(bytes, true, VALUE_LIMIT)?;
+    scan_budget(baseline, false, remaining)?;
     Ok(())
 }
 

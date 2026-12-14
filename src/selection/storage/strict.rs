@@ -1,6 +1,6 @@
 //! Recursive wire-shape enforcement for V4, without projecting model fields.
 use serde::de::{self, DeserializeSeed, Visitor};
-pub(super) struct Strict<D>(pub D);
+pub(crate) struct Strict<D>(pub D);
 #[derive(Clone, Copy)]
 enum Shape {
     Any,

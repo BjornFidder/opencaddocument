@@ -61,7 +61,7 @@ DWG and DXF reading and writing come from
 
 Enable the `selection` Cargo feature to use `selection::DocumentSelection` for
 owned capture and reconstruction of explicit Line/MLINE, Point, Circle, Arc,
-Ellipse, LwPolyline, Spline, Ray and XLine selections in ModelSpace, paper layouts
+Ellipse, LwPolyline, Spline, Ray, XLine and ordinary Polyline2D selections in ModelSpace, paper layouts
 and existing local block definitions, with
 their layers, simple linetypes and MLINESTYLE
 dependencies. It keeps separate included, external, missing and contextual
@@ -72,6 +72,9 @@ The [reconstruction API](docs/selection-reconstruction.md) builds an independent
 candidate from an explicit subset and reports the result for each requested root.
 The optional [typed preservation adapter](docs/ifccad-mline-preservation.md)
 uses these APIs for MLINE, RAY and XLINE in IFCCAD, including PaperSpace and existing local block definitions.
+It also carries [guarded classic POLYLINE supplements](docs/ifccad-polyline-preservation.md)
+beside native editable polylines. Current geometry stays authoritative; retained
+source data requires the context-aware save API.
 
 ## Logical IFCCAD conversion
 
