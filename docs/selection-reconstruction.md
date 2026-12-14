@@ -182,11 +182,14 @@ two vertices present. Physical CAD writer restrictions are assessed separately.
 
 ### Physical classic-polyline representation
 
-On the reviewed codec, DWG keeps ordinary classic POLYLINE and its owned child
-records. The modern DXF writer deliberately emits this family as LWPOLYLINE,
-retaining ordered vertex IDs and expanding zero vertex widths from parent
-width defaults. Selection does not override this codec policy. Direct and
-selection-storage/reconstruction readback are compared in the owner gallery;
-classic source form is retained in V5, but is not promised in modern DXF.
+DWG keeps ordinary classic POLYLINE and its owned child records. The current
+modern DXF writer retains classic POLYLINE/VERTEX/SEQEND for file-read geometry;
+newly authored ordinary polylines may still be emitted as LWPOLYLINE. Selection
+does not override this codec policy. Physical readback compares effective widths,
+because DXF can materialize parent defaults into individual vertices. DWG also
+checks the parent/vertex width-field split. Ordered integer vertex IDs remain
+required in both formats. The current classic-DXF ID-loss regression is tracked
+in [acadrust #1337](https://github.com/hakanaktt/acadrust/issues/1337).
+Direct and selection-storage/reconstruction readback are compared in the gallery.
 The gallery covers ModelSpace, two PaperSpace layouts and a nested Inner/Outer
 definition, including a current occurrence moved +8X and rotated 30 degrees.

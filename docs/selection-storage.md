@@ -85,7 +85,7 @@ Unsigned and signed integer types have their usual bit-width bounds. A handle
 `index32` use unsigned 32-bit integers. A count above that range cannot be
 encoded. `char32` is a Unicode scalar encoded as an unsigned 32-bit integer.
 Use string, boolean and nil markers for their respective types. Binary,
-extension and physical float markers are rejected in V1Ã¢â‚¬â€œV3. V4 admits float64
+extension and physical float markers are rejected in V1-V3. V4 admits float64
 only; float32, binary and extension markers remain rejected.
 
 | Type | Fields in writer order |
@@ -242,7 +242,7 @@ A selection containing Polyline2D uses frame V5 and model schema
 `acadrust-polyline2d-1`. The body grammar, binary64 model transport, point
 context and strict resource budgets are shared with V4. V5 admits the ordinary
 classic Polyline2D carrier in addition to the V4 families and legacy payloads;
-V4 remains closed and rejects Polyline2D. Old-only writers keep V1â€“V4.
+V4 remains closed and rejects Polyline2D. Old-only writers keep V1-V4.
 
 The parent and all Vertex2D fields use the existing named typed model.
 Nonzero owned VERTEX/SEQEND handles may not alias each other, roots, resources

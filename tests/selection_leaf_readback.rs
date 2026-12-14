@@ -324,7 +324,7 @@ fn point(v: Vector3, w: Vector3) {
     numeric(v.y, w.y);
     numeric(v.z, w.z);
 }
-fn geometry_oracle(expected: &EntityType, actual: &EntityType) {
+fn geometry_oracle(expected: &EntityType, actual: &EntityType, extension: &str) {
     match (expected, actual) {
         (EntityType::Point(a), EntityType::Point(b)) => {
             point(a.location, b.location);
@@ -357,18 +357,50 @@ fn geometry_oracle(expected: &EntityType, actual: &EntityType) {
             point(a.normal, b.normal);
             numeric(a.elevation, b.elevation);
             numeric(a.thickness, b.thickness);
-            numeric(a.start_width, b.start_width);
-            numeric(a.end_width, b.end_width);
-            for (a, b) in a.vertices.iter().zip(&b.vertices) {
-                point(a.location, b.location);
-                numeric(a.bulge, b.bulge);
+            if extension == "dwg" {
                 numeric(a.start_width, b.start_width);
                 numeric(a.end_width, b.end_width);
-                assert_eq!(a.id, b.id);
+            }
+            for (v, w) in a.vertices.iter().zip(&b.vertices) {
+                point(v.location, w.location);
+                numeric(v.bulge, w.bulge);
+                if extension == "dwg" {
+                    numeric(v.start_width, w.start_width);
+                    numeric(v.end_width, w.end_width);
+                } else {
+                    // Classic DXF readback materializes inherited widths into
+                    // VERTEX records. Compare effective geometry, while DWG
+                    // above still verifies the parent/vertex field split.
+                    numeric(
+                        if v.start_width == 0.0 {
+                            a.start_width
+                        } else {
+                            v.start_width
+                        },
+                        if w.start_width == 0.0 {
+                            b.start_width
+                        } else {
+                            w.start_width
+                        },
+                    );
+                    numeric(
+                        if v.end_width == 0.0 {
+                            a.end_width
+                        } else {
+                            v.end_width
+                        },
+                        if w.end_width == 0.0 {
+                            b.end_width
+                        } else {
+                            w.end_width
+                        },
+                    );
+                }
+                assert_eq!(v.id, w.id);
             }
         }
-        // The pinned modern DXF writer deliberately emits ordinary classic
-        // POLYLINE as LWPOLYLINE, including default-width expansion and vertex IDs.
+        // Newly authored ordinary geometry can down-save to LWPOLYLINE;
+        // file-read/reconstructed classic geometry retains POLYLINE form.
         (EntityType::Polyline2D(a), EntityType::LwPolyline(b)) => {
             assert_eq!(a.vertices.len(), b.vertices.len());
             assert_eq!(a.flags.is_closed(), b.is_closed);
@@ -645,20 +677,17 @@ fn mixed_gallery(format: &dyn opencaddocument::Format, extension: &str) {
             let actual = reopened.get_entity(*handle).unwrap();
             assert_eq!(actual.common().owner_handle, owner);
             assert_eq!(actual.common().layer, "0");
-            geometry_oracle(expected, actual);
+            geometry_oracle(expected, actual, extension);
             if matches!(expected, EntityType::Polyline2D(_)) {
                 let direct_value = direct.get_entity(groups[index][case_index]).unwrap();
-                assert_eq!(
-                    std::mem::discriminant(direct_value),
-                    std::mem::discriminant(actual)
-                );
-                geometry_oracle(direct_value, actual);
+                // Direct authored vertices have null child handles and can
+                // down-save to LWPOLYLINE. Reconstruction assigns owned child
+                // identities, so the codec retains its classic form. Compare
+                // both to the same independent expected geometry and IDs.
+                geometry_oracle(expected, direct_value, extension);
+                assert!(matches!(actual, EntityType::Polyline2D(_)));
             }
             if let EntityType::Polyline2D(value) = actual {
-                geometry_oracle(
-                    direct.get_entity(groups[index][case_index]).unwrap(),
-                    actual,
-                );
                 let children: Vec<_> = value
                     .vertices
                     .iter()
