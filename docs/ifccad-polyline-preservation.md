@@ -73,10 +73,10 @@ DWG retains classic POLYLINE form. The current modern DXF writer also retains
 POLYLINE/VERTEX/SEQEND for file-read/restored geometry, while newly authored
 ordinary polylines may still down-save to LWPOLYLINE. Physical tests compare
 effective widths and exact ordered vertex IDs. This contribution does not
-override that codec policy; its public development pin includes the classic
-VERTEX ID fix in [acadrust #1338](https://github.com/hakanaktt/acadrust/pull/1338)
-and must move to the official merge before integration. Explorer adoption and
-published-browser qualification follow separately from the adapter contribution.
+override that codec policy. The official codec pin includes the classic VERTEX
+ID fix merged in [acadrust #1338](https://github.com/hakanaktt/acadrust/pull/1338).
+OCS consumer qualification is separate from the adapter contribution. Explorer
+adoption and published-browser qualification are deferred.
 
 
 ## Consumer save boundary
