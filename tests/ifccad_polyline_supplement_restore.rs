@@ -1196,3 +1196,66 @@ fn restoration_allocates_only_children_without_changing_parent_or_draw_order() {
             .next()
     );
 }
+
+#[test]
+fn fresh_native_import_restores_classic_children_beside_other_native_families() {
+    use opencaddocument::entities::{Leader, LeaderCreationType, Table};
+    let mut source = classic_document();
+    source
+        .add_entity(EntityType::Table(Box::new(Table::new(
+            Vector3::new(30., 0., 0.),
+            1,
+            1,
+        ))))
+        .unwrap();
+    source
+        .add_entity(EntityType::Leader(
+            Leader::two_point(Vector3::ZERO, Vector3::new(4., 7., 0.))
+                .with_creation_type(LeaderCreationType::NoAnnotation),
+        ))
+        .unwrap();
+    let native = Ifccad.export_ifccad(&source).unwrap().drawing;
+    let opened = Ifccad.import_ifccad(&native).expect(
+        "fresh native construction must restore a classic supplement beside a table and leader",
+    );
+    let polyline = opened
+        .document
+        .entities()
+        .find_map(|entity| match entity {
+            EntityType::Polyline2D(p) => Some(p),
+            _ => None,
+        })
+        .expect("source form is restored");
+    assert_eq!(
+        polyline.vertices.iter().map(|v| v.id).collect::<Vec<_>>(),
+        [17, 0, 23, 31]
+    );
+    let children = polyline
+        .vertices
+        .iter()
+        .map(|v| v.handle)
+        .chain(polyline.seqend_handle)
+        .collect::<Vec<_>>();
+    assert_eq!(children.len(), 5);
+    assert_eq!(
+        children
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        5
+    );
+    assert!(children.iter().all(|handle| !handle.is_null()
+        && opened
+            .document
+            .entities()
+            .all(|entity| entity.common().handle != *handle)
+        && !opened.document.objects.contains_key(handle)));
+    let mut document = opened.document;
+    assert!(document.try_reserve_handles(1).is_err(), "arbitrary existing-document reconstruction still refuses unqualified table/leader carriers");
+    let next = document.allocate_handle();
+    assert!(
+        !children.contains(&next),
+        "later construction never reissues the reserved children"
+    );
+}
