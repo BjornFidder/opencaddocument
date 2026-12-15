@@ -217,3 +217,57 @@ fn native_edit_keeps_ifc_definition_view_and_source_ids() {
         encode_ifccad_document(&saved).unwrap();
     }
 }
+
+#[cfg(feature = "mline-pilot")]
+#[test]
+fn imported_ifc_sources_are_exposed_with_their_owning_native_identity() {
+    let (source, _) = Dxf.read(V3_DXF).unwrap();
+    let original = Ifccad.export_ifccad(&source).unwrap().drawing;
+    for name in ["first drawing IFC", "second drawing IFC"] {
+        let mut native = original.clone();
+        let definition = ifc_definition(&native);
+        let source_id = native
+            .ifc_views
+            .iter()
+            .find(|v| v.id == definition.view_id)
+            .unwrap()
+            .source_id;
+        let expected = native
+            .external_sources
+            .iter_mut()
+            .find(|s| s.id == source_id)
+            .unwrap();
+        expected.name = name.into();
+        let expected = expected.clone();
+        let (opened, mut context) = Ifccad.import_ifccad_preserving(&native).unwrap();
+        let handle = xref_block(&opened.document);
+        assert_eq!(context.external_source(handle), Some(&expected));
+        assert_eq!(
+            context
+                .external_source_definitions()
+                .find(|(h, _)| *h == handle)
+                .unwrap()
+                .1,
+            &expected
+        );
+        assert_eq!(
+            context
+                .external_source_for_path(handle, "building.ifc")
+                .unwrap()
+                .unwrap()
+                .id,
+            source_id
+        );
+        assert!(context
+            .external_source(opencaddocument::Handle::new(u64::MAX))
+            .is_none());
+        assert_eq!(
+            Ifccad
+                .export_ifccad_preserving(&opened.document, &mut context)
+                .unwrap()
+                .drawing
+                .ifc_xref_definitions,
+            native.ifc_xref_definitions
+        );
+    }
+}
