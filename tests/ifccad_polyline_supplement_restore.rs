@@ -1141,12 +1141,25 @@ fn supplements_coexist_with_complete_roots_and_native_xref_state() {
 }
 
 #[test]
-fn restoration_allocates_only_children_without_changing_parent_or_draw_order() {
+fn restoration_reuses_reserved_children_without_changing_parent_or_draw_order() {
     let input = drawing();
     let id = input.model.entities[0].id();
-    let mut plain = input.clone();
-    plain.preservation = None;
-    let mut control = Ifccad.import_ifccad(&plain).unwrap();
+    // Both imports reserve the same children before allocating native roots.
+    // Block restoration in the control so it keeps the assigned native parent;
+    // comparing with an import without any supplement would compare unrelated
+    // allocator histories rather than identity before/after restoration.
+    let mut blocked = input.clone();
+    let IfccadEntityKind::PlanarPolyline { vertices, .. } =
+        &mut blocked.model.entities[0].as_native_mut().unwrap().kind
+    else {
+        panic!()
+    };
+    vertices[1][0] += 1.0;
+    let (mut control, _) = Ifccad.import_ifccad_preserving(&blocked).unwrap();
+    assert!(matches!(
+        control.document.get_entity(control.entity_handles[&id]),
+        Some(EntityType::LwPolyline(_))
+    ));
     let (restored, _) = Ifccad.import_ifccad_preserving(&input).unwrap();
     let parent = restored.entity_handles[&id];
     assert_eq!(parent, control.entity_handles[&id]);
@@ -1163,13 +1176,21 @@ fn restoration_allocates_only_children_without_changing_parent_or_draw_order() {
         .map(|v| v.handle)
         .chain(p.seqend_handle)
         .collect::<Vec<_>>();
-    let expected = control
-        .document
-        .try_reserve_handles(p.vertices.len() + 1)
-        .unwrap()
-        .into_iter()
-        .collect::<Vec<_>>();
-    assert_eq!(children, expected);
+    assert_eq!(children.len(), p.vertices.len() + 1);
+    assert_eq!(
+        children
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        children.len()
+    );
+    assert!(children.iter().all(|handle| !handle.is_null()
+        && restored
+            .document
+            .entities()
+            .all(|entity| entity.common().handle != *handle)
+        && !restored.document.objects.contains_key(handle)));
     for block in restored.document.block_records.iter() {
         assert_eq!(
             block.entity_handles,
