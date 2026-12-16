@@ -293,6 +293,9 @@ impl Ifccad {
         if !retains_file_metadata {
             file_sources::diagnose_cad_metadata_loss(drawing, &mut losses)?;
         }
+        #[cfg(feature = "mline-pilot")]
+        let (mut document, polyline_children) = polyline_supplement::new_import_document(drawing)?;
+        #[cfg(not(feature = "mline-pilot"))]
         let mut document = Document::new();
         document.header.insertion_units = unit_code(&drawing.length_unit);
         document.header.plotstyle_mode =
@@ -489,7 +492,14 @@ impl Ifccad {
             &sheets,
         )?;
         #[cfg(feature = "mline-pilot")]
-        polyline_supplement::restore(drawing, &mut document, &handles, &mut losses, context)?;
+        polyline_supplement::restore(
+            drawing,
+            &mut document,
+            &handles,
+            &mut losses,
+            context,
+            polyline_children,
+        )?;
         plot_styles::assignments_in(drawing, &mut document, &names, &handles, &mut losses)?;
         Ok(IfccadImportOutcome {
             document,

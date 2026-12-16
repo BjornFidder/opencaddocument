@@ -1141,12 +1141,25 @@ fn supplements_coexist_with_complete_roots_and_native_xref_state() {
 }
 
 #[test]
-fn restoration_allocates_only_children_without_changing_parent_or_draw_order() {
+fn restoration_reuses_reserved_children_without_changing_parent_or_draw_order() {
     let input = drawing();
     let id = input.model.entities[0].id();
-    let mut plain = input.clone();
-    plain.preservation = None;
-    let mut control = Ifccad.import_ifccad(&plain).unwrap();
+    // Both imports reserve the same children before allocating native roots.
+    // Block restoration in the control so it keeps the assigned native parent;
+    // comparing with an import without any supplement would compare unrelated
+    // allocator histories rather than identity before/after restoration.
+    let mut blocked = input.clone();
+    let IfccadEntityKind::PlanarPolyline { vertices, .. } =
+        &mut blocked.model.entities[0].as_native_mut().unwrap().kind
+    else {
+        panic!()
+    };
+    vertices[1][0] += 1.0;
+    let (mut control, _) = Ifccad.import_ifccad_preserving(&blocked).unwrap();
+    assert!(matches!(
+        control.document.get_entity(control.entity_handles[&id]),
+        Some(EntityType::LwPolyline(_))
+    ));
     let (restored, _) = Ifccad.import_ifccad_preserving(&input).unwrap();
     let parent = restored.entity_handles[&id];
     assert_eq!(parent, control.entity_handles[&id]);
@@ -1163,13 +1176,21 @@ fn restoration_allocates_only_children_without_changing_parent_or_draw_order() {
         .map(|v| v.handle)
         .chain(p.seqend_handle)
         .collect::<Vec<_>>();
-    let expected = control
-        .document
-        .try_reserve_handles(p.vertices.len() + 1)
-        .unwrap()
-        .into_iter()
-        .collect::<Vec<_>>();
-    assert_eq!(children, expected);
+    assert_eq!(children.len(), p.vertices.len() + 1);
+    assert_eq!(
+        children
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        children.len()
+    );
+    assert!(children.iter().all(|handle| !handle.is_null()
+        && restored
+            .document
+            .entities()
+            .all(|entity| entity.common().handle != *handle)
+        && !restored.document.objects.contains_key(handle)));
     for block in restored.document.block_records.iter() {
         assert_eq!(
             block.entity_handles,
@@ -1194,5 +1215,68 @@ fn restoration_allocates_only_children_without_changing_parent_or_draw_order() {
             .unwrap()
             .into_iter()
             .next()
+    );
+}
+
+#[test]
+fn fresh_native_import_restores_classic_children_beside_other_native_families() {
+    use opencaddocument::entities::{Leader, LeaderCreationType, Table};
+    let mut source = classic_document();
+    source
+        .add_entity(EntityType::Table(Box::new(Table::new(
+            Vector3::new(30., 0., 0.),
+            1,
+            1,
+        ))))
+        .unwrap();
+    source
+        .add_entity(EntityType::Leader(
+            Leader::two_point(Vector3::ZERO, Vector3::new(4., 7., 0.))
+                .with_creation_type(LeaderCreationType::NoAnnotation),
+        ))
+        .unwrap();
+    let native = Ifccad.export_ifccad(&source).unwrap().drawing;
+    let opened = Ifccad.import_ifccad(&native).expect(
+        "fresh native construction must restore a classic supplement beside a table and leader",
+    );
+    let polyline = opened
+        .document
+        .entities()
+        .find_map(|entity| match entity {
+            EntityType::Polyline2D(p) => Some(p),
+            _ => None,
+        })
+        .expect("source form is restored");
+    assert_eq!(
+        polyline.vertices.iter().map(|v| v.id).collect::<Vec<_>>(),
+        [17, 0, 23, 31]
+    );
+    let children = polyline
+        .vertices
+        .iter()
+        .map(|v| v.handle)
+        .chain(polyline.seqend_handle)
+        .collect::<Vec<_>>();
+    assert_eq!(children.len(), 5);
+    assert_eq!(
+        children
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        5
+    );
+    assert!(children.iter().all(|handle| !handle.is_null()
+        && opened
+            .document
+            .entities()
+            .all(|entity| entity.common().handle != *handle)
+        && !opened.document.objects.contains_key(handle)));
+    let mut document = opened.document;
+    assert!(document.try_reserve_handles(1).is_err(), "arbitrary existing-document reconstruction still refuses unqualified table/leader carriers");
+    let next = document.allocate_handle();
+    assert!(
+        !children.contains(&next),
+        "later construction never reissues the reserved children"
     );
 }

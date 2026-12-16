@@ -223,18 +223,21 @@ impl IfccadRoundtripContext {
         }
     }
 
-    /// Owner-local source definitions, including unused entries and split types.
+    /// Owner-local drawing and placed IFC sources, including unused drawing entries.
     pub fn external_source_definitions(
         &self,
     ) -> impl Iterator<Item = (Handle, &ifccad::IfccadExternalSource)> {
         self.external_sources
             .iter()
             .map(|(handle, source)| (*handle, source))
+            .chain(self.ifc_identities.external_source_definitions())
     }
 
     /// Native source metadata for this CAD block, independent of resolved bytes.
     pub fn external_source(&self, handle: Handle) -> Option<&ifccad::IfccadExternalSource> {
-        self.external_sources.get(&handle)
+        self.external_sources
+            .get(&handle)
+            .or_else(|| self.ifc_identities.external_source(handle))
     }
 
     /// Recover the authored source for a live CAD locator, including earlier
@@ -247,7 +250,7 @@ impl IfccadRoundtripContext {
         if let Some(source) = self.external_source_history.get(&(handle, path.to_owned())) {
             return Ok(Some(source.clone()));
         }
-        let Some(mut source) = self.external_sources.get(&handle).cloned() else {
+        let Some(mut source) = self.external_source(handle).cloned() else {
             return Ok(None);
         };
         source.location = crate::external_source_location_from_cad_path(path)?;

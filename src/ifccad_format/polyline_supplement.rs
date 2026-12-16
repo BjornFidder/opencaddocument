@@ -334,12 +334,52 @@ impl State {
     }
 }
 
+/// Reserved only while creating this native import's fresh CAD document.
+/// The importer maps all subsequent native IDs through the same monotonic
+/// allocator; no caller or arbitrary existing CAD data can enter this interval.
+pub(super) struct ImportChildren(BTreeMap<IfccadPreservationRecordId, Vec<Handle>>);
+
+pub(super) fn new_import_document(
+    drawing: &IfccadDocument,
+) -> Result<(Document, ImportChildren), Error> {
+    let mut document = Document::new();
+    let state = State::from_import(drawing, &HashMap::new());
+    let mut counts = Vec::new();
+    let mut total = 0usize;
+    for entry in state.entries.values() {
+        if let Some(data) = snapshot(&entry.record, &entry.source)? {
+            let count =
+                crate::selection::polyline2d::child_handle_count(&data.original).map_err(error)?;
+            total = total
+                .checked_add(count)
+                .ok_or_else(|| error("child count overflow"))?;
+            counts.push((entry.record.id, count));
+        }
+    }
+    // Use the ordinary checked census on the constructor-owned document,
+    // before native tables/leaders/attributes and their mapped handles exist.
+    let mut reserved = document
+        .try_reserve_handles(total)
+        .map_err(error)?
+        .into_iter();
+    let mut children = BTreeMap::new();
+    for (record, count) in counts {
+        let handles: Vec<_> = reserved.by_ref().take(count).collect();
+        if handles.len() != count {
+            return Err(error("incomplete child reservation"));
+        }
+        children.insert(record, handles);
+    }
+    Ok((document, ImportChildren(children)))
+}
+
 pub(super) fn restore(
     drawing: &IfccadDocument,
     document: &mut Document,
     handles: &HashMap<u64, Handle>,
     losses: &mut Losses,
     context: Option<&mut selection_preservation::IfccadRoundtripContext>,
+    children: ImportChildren,
 ) -> Result<(), Error> {
     let state = State::from_import(drawing, handles);
     for entry in state.entries.values() {
@@ -351,7 +391,11 @@ pub(super) fn restore(
                 Some(EntityType::LwPolyline(current)) => {
                     match correspondence(&data.baseline, current) {
                         Eligibility::Blocked(reason) => Err(error(reason)),
-                        _ => apply(document, parent, data),
+                        _ => children
+                            .0
+                            .get(&entry.record.id)
+                            .ok_or_else(|| error("missing constructor-owned child reservation"))
+                            .and_then(|reserved| apply(document, parent, data, reserved)),
                     }
                 }
                 _ => Err(error("current target is not a native planar polyline")),
@@ -382,7 +426,12 @@ pub(super) fn restore(
     Ok(())
 }
 
-fn apply(document: &Document, parent: Handle, snapshot: &Snapshot) -> Result<Document, Error> {
+fn apply(
+    document: &Document,
+    parent: Handle,
+    snapshot: &Snapshot,
+    children: &[Handle],
+) -> Result<Document, Error> {
     let Some(EntityType::LwPolyline(current)) = document.get_entity(parent) else {
         return Err(error("missing current planar polyline"));
     };
@@ -438,14 +487,8 @@ fn apply(document: &Document, parent: Handle, snapshot: &Snapshot) -> Result<Doc
         crate::selection::SelectionPlacement::Identity,
     )
     .map_err(error)?;
-    let count = crate::selection::polyline2d::child_handle_count(&value).map_err(error)?;
+    crate::selection::polyline2d::assign_child_handles(&mut value, children).map_err(error)?;
     let mut candidate = document.clone();
-    let children: Vec<_> = candidate
-        .try_reserve_handles(count)
-        .map_err(error)?
-        .into_iter()
-        .collect();
-    crate::selection::polyline2d::assign_child_handles(&mut value, &children).map_err(error)?;
     *candidate
         .get_entity_mut(parent)
         .ok_or_else(|| error("parent disappeared"))? = EntityType::Polyline2D(value);

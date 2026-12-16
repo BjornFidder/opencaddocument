@@ -25,6 +25,24 @@ pub(super) struct NativeIdentities {
 }
 
 impl NativeIdentities {
+    pub(super) fn external_source(&self, handle: Handle) -> Option<&IfccadExternalSource> {
+        let definition = self.blocks.get(&handle)?;
+        let view_id = self.recipes.get(definition)?;
+        let view = self.views.iter().find(|view| view.id == *view_id)?;
+        self.sources
+            .iter()
+            .find(|source| source.id == view.source_id)
+    }
+
+    pub(super) fn external_source_definitions(
+        &self,
+    ) -> impl Iterator<Item = (Handle, &IfccadExternalSource)> {
+        self.blocks.keys().filter_map(|handle| {
+            self.external_source(*handle)
+                .map(|source| (*handle, source))
+        })
+    }
+
     #[cfg(feature = "mline-pilot")]
     pub(super) fn capture(
         drawing: &IfccadDocument,
