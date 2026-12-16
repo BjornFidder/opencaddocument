@@ -1536,7 +1536,7 @@ impl Losses {
                 handle: None,
                 message: match count {
                     1 => format!("{what}: not converted"),
-                    n => format!("{what}: not converted ({n}Ã—)"),
+                    n => format!("{what}: not converted ({n}×)"),
                 },
             })
             .chain(self.located)
@@ -2233,7 +2233,7 @@ mod tests {
         assert!(a.has_content_loss());
         assert_eq!(a.content_snapshot()["same"], 2);
         let reports = a.into_vec();
-        assert_eq!(reports[0].message, "same: not converted (2Ã—)");
+        assert_eq!(reports[0].message, "same: not converted (2×)");
         assert_eq!(reports[1].message, "retained");
         let mut retained = Losses::default();
         retained.retained_note(crate::Loss {
